@@ -1,0 +1,1131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Classroom · 3D Circuit Schematic</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background-color: #020617;
+      color: #f8fafc;
+      user-select: none;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.86);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.5);
+      border-radius: 9999px;
+    }
+    input[type="range"] {
+      accent-color: #38bdf8;
+    }
+    .label-3d {
+      position: fixed;
+      pointer-events: none;
+      transform: translate(-50%, -100%);
+      padding: 4px 10px;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      background: rgba(2, 6, 23, 0.92);
+      color: #f0f9ff;
+      border: 1.5px solid rgba(56, 189, 248, 0.72);
+      white-space: nowrap;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+      z-index: 10;
+      transition: opacity 0.25s ease;
+    }
+    @keyframes alarmPulse {
+      0%, 100% { box-shadow: inset 0 0 50px 8px rgba(239, 68, 68, 0.22); }
+      50%      { box-shadow: inset 0 0 140px 36px rgba(239, 68, 68, 0.72); }
+    }
+    #alarm-vignette { animation: alarmPulse 0.9s ease-in-out infinite; }
+
+    /* Floating Presentation Callout Card */
+    #spotlight-card {
+      position: fixed;
+      z-index: 25;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .blue-highlight {
+      background: rgba(56, 189, 248, 0.28);
+      color: #f0f9ff;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+      line-height: 1.7;
+    }
+    #callout-svg {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 24;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Projected 3D Labels Layer -->
+  <div id="labels-layer"></div>
+
+  <!-- SVG Pointer Line for Presentation Callout -->
+  <svg id="callout-svg" class="hidden">
+    <line id="callout-line" x1="0" y1="0" x2="0" y2="0" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="6 4" />
+    <circle id="callout-dot" cx="0" cy="0" r="6" fill="#38bdf8" stroke="#f0f9ff" stroke-width="2" />
+  </svg>
+
+  <!-- Floating Blue-Highlighted Square Callout Card -->
+  <div id="spotlight-card" class="hidden w-80 sm:w-96 glass-panel rounded-2xl p-5 border-2 border-sky-400/90 shadow-[0_0_38px_rgba(56,189,248,0.45)]">
+    <div class="flex items-center justify-between gap-2 mb-2.5">
+      <span id="sc-step" class="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-sky-500/25 text-sky-300 border border-sky-400/60">STEP 1 / 11</span>
+      <span class="text-xs font-mono text-slate-300">Click anywhere &rarr;</span>
+    </div>
+    <h3 id="sc-title" class="text-lg sm:text-xl font-extrabold text-white tracking-tight uppercase mb-3 leading-snug">ESP32 MICROCONTROLLER</h3>
+    <div class="text-[15px] sm:text-base font-medium text-slate-100">
+      <span id="sc-desc" class="blue-highlight">the main controller, collecting sensor readings, executing control logic, and syncing with Blynk.</span>
+    </div>
+  </div>
+
+  <!-- Hover Tooltip -->
+  <div id="hover-tooltip" class="pointer-events-none fixed z-30 hidden max-w-xs px-3 py-2 rounded-lg text-xs bg-slate-900/95 text-slate-100 border border-sky-400/40 shadow-xl">
+    <div id="tt-title" class="font-bold text-sky-300"></div>
+    <div id="tt-desc" class="text-[11px] text-slate-300 mt-0.5 leading-snug"></div>
+  </div>
+
+  <!-- Red Screen-Edge Alarm Flash -->
+  <div id="alarm-vignette" class="hidden pointer-events-none fixed inset-0 z-10"></div>
+
+  <!-- Simple Top-Left Text Title (No Control Panel) -->
+  <div id="left-hud" class="fixed top-4 left-5 z-20 pointer-events-none">
+    <h1 class="text-lg sm:text-xl font-extrabold tracking-tight text-white drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+      Smart Classroom · 3D Circuit Schematic
+    </h1>
+    <p class="text-xs sm:text-[13px] font-medium text-sky-300/90 mt-0.5 drop-shadow-[0_2px_8px_rgba(0,0,0,0.85)]">
+      ESP32 · LCD 2004 · ILI9341 TFT · Sensors &amp; Actuators
+    </p>
+  </div>
+
+  <!-- Standalone Top-Right PIR Motion Sensor Widget -->
+  <div id="pir-widget" class="fixed top-3 right-3 z-30 glass-panel rounded-xl px-4 py-3 shadow-2xl border border-slate-700/80 flex items-center gap-3.5 max-w-[90vw]">
+    <div>
+      <div class="text-sm font-bold text-white leading-tight">PIR Motion Sensor</div>
+      <div class="text-xs text-slate-300 mt-0.5">GPIO 13 · Room Occupancy</div>
+    </div>
+    <button id="btn-motion" class="px-3.5 py-2 rounded-lg text-[13px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md transition whitespace-nowrap">
+      NONE (AVAILABLE)
+    </button>
+  </div>
+
+  <!-- Hide UI Button -->
+  <button id="hideUI" class="fixed bottom-3 right-3 z-40 glass-panel px-3.5 py-2.5 rounded-xl text-[13px] font-semibold text-slate-100 hover:border-sky-400 transition shadow-lg">
+    Hide UI
+  </button>
+
+  <!-- Bottom Camera Preset Bar -->
+  <div id="navigation" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 w-[94vw] sm:w-auto max-w-[82vw]">
+    <div class="glass-panel rounded-2xl p-2 shadow-2xl flex flex-wrap items-center justify-center gap-2">
+      <span class="text-xs font-bold uppercase tracking-wider text-slate-300 px-1.5">Camera</span>
+      <button onclick="setCam('overview')" data-cam="overview" class="cam-btn px-3 py-1.5 rounded-xl text-[13px] font-bold bg-sky-500 text-slate-950 transition">Overview</button>
+      <button onclick="setCam('top')" data-cam="top" class="cam-btn px-3 py-1.5 rounded-xl text-[13px] font-semibold text-slate-100 hover:bg-slate-800 transition">Front Top-Down</button>
+      <button onclick="setCam('displays')" data-cam="displays" class="cam-btn px-3 py-1.5 rounded-xl text-[13px] font-semibold text-slate-100 hover:bg-slate-800 transition">Displays (LCD/TFT)</button>
+      <button onclick="setCam('sensors')" data-cam="sensors" class="cam-btn px-3 py-1.5 rounded-xl text-[13px] font-semibold text-slate-100 hover:bg-slate-800 transition">Sensors</button>
+      <button onclick="setCam('actuators')" data-cam="actuators" class="cam-btn px-3 py-1.5 rounded-xl text-[13px] font-semibold text-slate-100 hover:bg-slate-800 transition">Actuators</button>
+    </div>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+
+    // =========================================================================
+    // 1. CIRCUIT STATE & PRESENTATION SEQUENCE
+    // =========================================================================
+    const state = {
+      motion: false,
+      doorPercent: 0,
+      brightness: 45,
+      temperature: 27.5,
+      humidity: 62.0,
+      curtainOpen: false,
+      lightOn: false,
+      acOn: false,
+      alarmManual: false,
+      showLabels: true,
+      activeStep: -1 // -1 means Overview / Full brightness
+    };
+    const isAlarmActive = () => state.alarmManual || state.temperature >= 50.0;
+
+    // =========================================================================
+    // 2. THREE.JS SCENE, RENDERER, LIGHTING & WORKBENCH
+    // =========================================================================
+    const container = $('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x020617);
+    scene.fog = new THREE.FogExp2(0x020617, 0.018);
+
+    const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 150);
+    camera.position.set(0.5, 11.5, 11.2);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 2.0;
+    controls.maxDistance = 32;
+    controls.target.set(0.4, 0.3, 0);
+
+    // Lighting
+    const ambientLight = new THREE.AmbientLight(0xdbeafe, 0.56);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 0.92);
+    dirLight.position.set(-8, 14, 9);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    dirLight.shadow.camera.near = 1;
+    dirLight.shadow.camera.far = 40;
+    const d = 12;
+    dirLight.shadow.camera.left = -d;
+    dirLight.shadow.camera.right = d;
+    dirLight.shadow.camera.top = d;
+    dirLight.shadow.camera.bottom = -d;
+    scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.28);
+    rimLight.position.set(10, 8, -8);
+    scene.add(rimLight);
+
+    // Spotlight for focused component during presentation
+    const spotFocusLight = new THREE.PointLight(0xffffff, 0, 10);
+    spotFocusLight.position.set(0, 3.2, 0);
+    scene.add(spotFocusLight);
+
+    // Workbench baseplate (darker slate for high contrast)
+    const baseplate = new THREE.Mesh(
+      new THREE.BoxGeometry(18.5, 0.35, 11.2),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 })
+    );
+    baseplate.position.set(0.4, -0.175, 0);
+    baseplate.receiveShadow = true;
+    scene.add(baseplate);
+
+    const baseTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(18.7, 0.25, 11.4),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 })
+    );
+    baseTrim.position.set(0.4, -0.25, 0);
+    scene.add(baseTrim);
+
+    const grid = new THREE.GridHelper(18, 36, 0x475569, 0x334155);
+    grid.position.set(0.4, 0.005, 0);
+    grid.scale.set(1, 1, 11 / 18);
+    scene.add(grid);
+
+    // Component registry for dimming, raycasting, and floating labels
+    const interactiveMeshes = [];
+    const labelAnchors = [];
+    const allComponentMeshes = [];
+    const allWires = [];
+    const compGroups = {}; // key -> { groups: [], materials: [{mat, origOpacity, origTransparent, origEmissive, origEmissiveIntensity}], anchor }
+
+    function registerComponent(key, groups, name, desc, labelPos) {
+      const grpList = Array.isArray(groups) ? groups : [groups];
+      const mats = [];
+      grpList.forEach(g => {
+        g.traverse(child => {
+          if (child.isMesh) {
+            child.userData.info = { name, desc, key };
+            interactiveMeshes.push(child);
+            allComponentMeshes.push(child);
+            if (child.material && !mats.some(m => m.mat === child.material)) {
+              const origColor = child.material.color ? child.material.color.clone() : null;
+              const origEmissive = child.material.emissive ? child.material.emissive.clone() : null;
+              mats.push({
+                mat: child.material,
+                origOpacity: child.material.opacity ?? 1,
+                origTransparent: child.material.transparent ?? false,
+                origColor,
+                origEmissive,
+                origEmissiveIntensity: child.material.emissiveIntensity ?? 0
+              });
+            }
+          }
+        });
+      });
+
+      let labelEl = null;
+      if (labelPos) {
+        labelEl = document.createElement('div');
+        labelEl.className = 'label-3d';
+        labelEl.textContent = name;
+        $('labels-layer').appendChild(labelEl);
+        labelAnchors.push({ key, el: labelEl, pos: new THREE.Vector3(...labelPos) });
+      }
+      compGroups[key] = {
+        groups: grpList,
+        materials: mats,
+        anchor: new THREE.Vector3(...labelPos),
+        labelEl
+      };
+    }
+
+    function addBox(parent, w, h, d, x, y, z, color, opts = {}) {
+      const mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: opts.roughness ?? 0.5,
+        metalness: opts.metalness ?? 0.1,
+        emissive: opts.emissive ?? 0x000000,
+        emissiveIntensity: opts.emissiveIntensity ?? 0
+      });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    }
+
+    // Crisp orthogonal (straight-line 90-degree turn) wire generator with joint spheres
+    function createOrthoWire(points, colorHex, radius = 0.032) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        roughness: 0.35,
+        metalness: 0.12
+      });
+      const wireGroup = new THREE.Group();
+      const origColor = new THREE.Color(colorHex);
+
+      for (let i = 0; i < points.length - 1; i++) {
+        const a = new THREE.Vector3(...points[i]);
+        const b = new THREE.Vector3(...points[i + 1]);
+        const dist = a.distanceTo(b);
+        if (dist < 0.001) continue;
+
+        const segGeo = new THREE.CylinderGeometry(radius, radius, dist, 10);
+        const seg = new THREE.Mesh(segGeo, mat);
+        seg.position.copy(a).add(b).multiplyScalar(0.5);
+        seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+        seg.castShadow = true;
+        wireGroup.add(seg);
+      }
+
+      // Add joint sphere at every vertex for clean 90-degree elbows
+      const jointGeo = new THREE.SphereGeometry(radius * 1.12, 10, 10);
+      points.forEach(pt => {
+        const j = new THREE.Mesh(jointGeo, mat);
+        j.position.set(pt[0], pt[1], pt[2]);
+        wireGroup.add(j);
+      });
+
+      scene.add(wireGroup);
+      allWires.push({ mat, origColor });
+      return wireGroup;
+    }
+
+    // =========================================================================
+    // 3. BUILD 3D HARDWARE COMPONENTS
+    // =========================================================================
+
+    // --- 1. CENTER: ESP32 DevKit ---
+    const espGroup = new THREE.Group();
+    espGroup.position.set(-1.3, 0, 1.55);
+    scene.add(espGroup);
+
+    addBox(espGroup, 2.0, 0.12, 3.3, 0, 0.16, 0, 0x111827, { roughness: 0.55 });
+    addBox(espGroup, 1.25, 0.18, 1.35, 0, 0.31, -0.45, 0x94a3b8, { metalness: 0.85, roughness: 0.25 });
+
+    const espCanvas = document.createElement('canvas');
+    espCanvas.width = 256; espCanvas.height = 256;
+    const eCtx = espCanvas.getContext('2d');
+    eCtx.fillStyle = '#94a3b8'; eCtx.fillRect(0, 0, 256, 256);
+    eCtx.fillStyle = '#1e293b'; eCtx.font = 'bold 48px JetBrains Mono, monospace';
+    eCtx.textAlign = 'center'; eCtx.fillText('ESP32', 128, 118);
+    eCtx.font = '600 22px Inter, sans-serif'; eCtx.fillText('WROOM-32', 128, 162);
+    const espLabel = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.18, 1.22),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(espCanvas) })
+    );
+    espLabel.rotation.x = -Math.PI / 2;
+    espLabel.position.set(0, 0.405, -0.45);
+    espGroup.add(espLabel);
+
+    addBox(espGroup, 1.2, 0.08, 0.45, 0, 0.25, -1.35, 0x1f2937);
+    addBox(espGroup, 0.55, 0.18, 0.32, 0, 0.28, 1.55, 0xcbd5e1, { metalness: 0.8, roughness: 0.2 });
+    addBox(espGroup, 0.2, 0.1, 0.2, -0.58, 0.25, 1.32, 0xe2e8f0);
+    addBox(espGroup, 0.2, 0.1, 0.2, 0.58, 0.25, 1.32, 0xe2e8f0);
+    addBox(espGroup, 0.12, 0.06, 0.12, -0.35, 0.24, 1.05, 0xef4444, { emissive: 0xef4444, emissiveIntensity: 0.8 });
+
+    for (let i = 0; i < 15; i++) {
+      const pz = -1.4 + i * 0.2;
+      addBox(espGroup, 0.12, 0.2, 0.12, -0.88, 0.08, pz, 0x1e293b);
+      addBox(espGroup, 0.04, 0.14, 0.04, -0.88, 0.24, pz, 0xeab308, { metalness: 0.9, roughness: 0.2 });
+      addBox(espGroup, 0.12, 0.2, 0.12, 0.88, 0.08, pz, 0x1e293b);
+      addBox(espGroup, 0.04, 0.14, 0.04, 0.88, 0.24, pz, 0xeab308, { metalness: 0.9, roughness: 0.2 });
+    }
+    registerComponent('esp32', espGroup, 'ESP32 DevKit', 'Main Wi-Fi microcontroller reading sensors, driving displays & syncing with Blynk IoT.', [-1.3, 0.75, 1.55]);
+
+    // --- 2. TOP-RIGHT: Green LCD 2004 I2C Display (Updated Visual Design) ---
+    const lcdGroup = new THREE.Group();
+    lcdGroup.position.set(5.1, 0, -2.55);
+    scene.add(lcdGroup);
+
+    addBox(lcdGroup, 5.4, 0.16, 2.75, 0, 0.18, 0, 0x15803d, { roughness: 0.55 });
+    addBox(lcdGroup, 4.75, 0.22, 1.95, 0, 0.32, 0.05, 0x475569, { roughness: 0.35 }); // Slate-grey frame
+
+    const lcdCanvas = document.createElement('canvas');
+    lcdCanvas.width = 512; lcdCanvas.height = 192;
+    const lcdCtx = lcdCanvas.getContext('2d');
+    const lcdTex = new THREE.CanvasTexture(lcdCanvas);
+    const lcdScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.42, 1.62),
+      new THREE.MeshBasicMaterial({ map: lcdTex })
+    );
+    lcdScreen.rotation.x = -Math.PI / 2;
+    lcdScreen.position.set(0, 0.435, 0.05);
+    lcdGroup.add(lcdScreen);
+
+    function drawLCD() {
+      const occ = state.motion;
+      // Outer dark frame bg
+      lcdCtx.fillStyle = occ ? '#881337' : '#166534';
+      lcdCtx.fillRect(0, 0, 512, 192);
+
+      // Inner deep background
+      lcdCtx.fillStyle = occ ? '#7f1d38' : '#135c3d';
+      lcdCtx.fillRect(14, 14, 484, 164);
+
+      // Bright crisp inner border
+      lcdCtx.strokeStyle = occ ? '#fb7185' : '#6ee7b7';
+      lcdCtx.lineWidth = 8;
+      lcdCtx.strokeRect(12, 12, 488, 168);
+
+      // Subtle double inner accent line
+      lcdCtx.strokeStyle = occ ? 'rgba(251, 113, 133, 0.55)' : 'rgba(74, 222, 128, 0.55)';
+      lcdCtx.lineWidth = 2;
+      lcdCtx.strokeRect(22, 22, 468, 148);
+
+      // Top text
+      lcdCtx.fillStyle = occ ? '#ffe4e6' : '#f0fdf4';
+      lcdCtx.font = 'bold 24px JetBrains Mono, monospace';
+      lcdCtx.textAlign = 'center';
+      lcdCtx.fillText('BK 1 · CLASSROOM STATUS', 256, 68);
+
+      // Large centered status text
+      lcdCtx.font = 'bold 58px JetBrains Mono, monospace';
+      lcdCtx.fillStyle = occ ? '#ffe4e6' : '#dcfce7';
+      lcdCtx.fillText(occ ? 'OCCUPIED' : 'AVAILABLE', 256, 134);
+
+      lcdTex.needsUpdate = true;
+    }
+    registerComponent('lcd', lcdGroup, 'LCD 2004 (I2C)', 'Exterior status screen displaying BK 1 availability (OCCUPIED / AVAILABLE).', [5.1, 0.85, -2.55]);
+
+    // --- 3. RIGHT-BELOW: Red ILI9341 TFT SPI Display ---
+    const tftGroup = new THREE.Group();
+    tftGroup.position.set(5.1, 0, 1.35);
+    scene.add(tftGroup);
+
+    addBox(tftGroup, 4.9, 0.16, 3.65, 0, 0.18, 0, 0x991b1b, { roughness: 0.5 });
+    addBox(tftGroup, 4.05, 0.1, 3.15, -0.15, 0.3, 0, 0x0f172a, { roughness: 0.25 });
+
+    const tftCanvas = document.createElement('canvas');
+    tftCanvas.width = 640; tftCanvas.height = 480;
+    const tftCtx = tftCanvas.getContext('2d');
+    const tftTex = new THREE.CanvasTexture(tftCanvas);
+    const tftScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.82, 2.86),
+      new THREE.MeshBasicMaterial({ map: tftTex })
+    );
+    tftScreen.rotation.x = -Math.PI / 2;
+    tftScreen.position.set(-0.15, 0.355, 0);
+    tftGroup.add(tftScreen);
+
+    function drawTFT() {
+      const alarm = isAlarmActive();
+      tftCtx.fillStyle = '#ffffff'; tftCtx.fillRect(0, 0, 640, 480);
+      tftCtx.fillStyle = '#0f172a'; tftCtx.font = 'bold 34px Inter, sans-serif';
+      tftCtx.textAlign = 'left'; tftCtx.fillText('BK 1', 24, 48);
+      tftCtx.fillStyle = '#64748b'; tftCtx.font = '600 16px JetBrains Mono, monospace';
+      tftCtx.fillText('MICROCONTROLLER', 24, 74);
+
+      tftCtx.fillStyle = state.motion ? '#ffe4e6' : '#dcfce7';
+      tftCtx.fillRect(426, 18, 190, 44);
+      tftCtx.fillStyle = state.motion ? '#be123c' : '#15803d';
+      tftCtx.font = 'bold 20px JetBrains Mono, monospace'; tftCtx.textAlign = 'center';
+      tftCtx.fillText(state.motion ? 'OCCUPIED' : 'AVAILABLE', 521, 47);
+
+      tftCtx.strokeStyle = '#cbd5e1'; tftCtx.lineWidth = 2;
+      tftCtx.beginPath(); tftCtx.moveTo(24, 92); tftCtx.lineTo(616, 92); tftCtx.stroke();
+
+      tftCtx.textAlign = 'left';
+      const metric = (mx, my, label, val, col = '#0f172a') => {
+        tftCtx.fillStyle = '#64748b'; tftCtx.font = '600 15px Inter, sans-serif'; tftCtx.fillText(label, mx, my);
+        tftCtx.fillStyle = col; tftCtx.font = 'bold 28px JetBrains Mono, monospace'; tftCtx.fillText(val, mx, my + 34);
+      };
+      metric(24, 128, 'Temperature', `${state.temperature.toFixed(1)} C`, alarm ? '#dc2626' : '#0f172a');
+      metric(340, 128, 'Humidity', `${state.humidity.toFixed(1)} %`);
+      metric(24, 206, 'Brightness', `${state.brightness} %`);
+      metric(340, 206, 'Motion', state.motion ? 'Detected' : 'None', state.motion ? '#16a34a' : '#64748b');
+      metric(24, 284, 'Door Angle', `${state.doorPercent} %`, state.doorPercent > 50 ? '#0284c7' : '#64748b');
+      metric(340, 284, 'Door Status', state.doorPercent > 50 ? 'OPEN' : 'CLOSED');
+
+      const cards = [
+        { x: 24, t: 'Aircond', v: state.acOn ? 'ON' : 'OFF', a: state.acOn },
+        { x: 226, t: 'Light', v: state.lightOn ? 'ON' : 'OFF', a: state.lightOn },
+        { x: 428, t: 'Curtain', v: state.curtainOpen ? 'OPEN' : 'CLOSED', a: state.curtainOpen }
+      ];
+      cards.forEach(c => {
+        tftCtx.fillStyle = '#f1f5f9'; tftCtx.fillRect(c.x, 354, 188, 76);
+        tftCtx.fillStyle = '#64748b'; tftCtx.font = '600 14px Inter, sans-serif'; tftCtx.fillText(c.t, c.x + 14, 378);
+        tftCtx.fillStyle = c.a ? '#16a34a' : '#64748b'; tftCtx.font = 'bold 26px JetBrains Mono, monospace'; tftCtx.fillText(c.v, c.x + 14, 414);
+      });
+
+      tftCtx.fillStyle = alarm ? '#dc2626' : '#475569';
+      tftCtx.font = 'bold 16px Inter, sans-serif';
+      tftCtx.fillText(alarm ? 'ALERT: High temperature detected!' : 'System Operating Normally', 24, 460);
+      tftTex.needsUpdate = true;
+    }
+    registerComponent('tft', tftGroup, 'ILI9341 TFT (SPI)', 'Interior dashboard displaying live sensors, door angle, and actuator states.', [5.1, 0.8, 1.35]);
+
+    // --- 4. BOTTOM-CENTER: DHT22 Sensor ---
+    const dhtGroup = new THREE.Group();
+    dhtGroup.position.set(-1.3, 0, 4.35);
+    scene.add(dhtGroup);
+
+    addBox(dhtGroup, 1.65, 0.45, 1.0, 0, 0.28, 0, 0xf8fafc, { roughness: 0.4 });
+    for (let i = -3; i <= 3; i++) {
+      addBox(dhtGroup, 0.1, 0.04, 0.72, i * 0.18, 0.51, 0, 0xcbd5e1);
+    }
+    [-0.28, 0, 0.28].forEach(pz => {
+      addBox(dhtGroup, 0.45, 0.05, 0.05, 1.05, 0.18, pz, 0xe2e8f0, { metalness: 0.9, roughness: 0.2 });
+    });
+    registerComponent('dht22', dhtGroup, 'DHT22 Sensor', 'Tracks lecture room temperature & humidity for auto AC and high-temp alarm.', [-1.3, 0.9, 4.35]);
+
+    // --- 5. LEFT: PIR Motion Sensor ---
+    const pirGroup = new THREE.Group();
+    pirGroup.position.set(-5.7, 0, 2.35);
+    scene.add(pirGroup);
+
+    addBox(pirGroup, 1.45, 0.12, 1.45, 0, 0.14, 0, 0x1e3a8a, { roughness: 0.5 });
+    const domeMat = new THREE.MeshStandardMaterial({
+      color: 0xf8fafc, roughness: 0.35, transparent: true, opacity: 0.9
+    });
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2), domeMat);
+    dome.position.set(0, 0.2, 0);
+    dome.castShadow = true;
+    pirGroup.add(dome);
+    registerComponent('pir', pirGroup, 'PIR Motion Sensor', 'Detects human movement to switch room status between OCCUPIED and AVAILABLE.', [-5.7, 1.0, 2.35]);
+
+    // --- 6. LEFT: LDR Light Sensor Module ---
+    const ldrGroup = new THREE.Group();
+    ldrGroup.position.set(-5.95, 0, 0.1);
+    scene.add(ldrGroup);
+
+    addBox(ldrGroup, 2.1, 0.12, 0.95, 0, 0.14, 0, 0x1e3a8a, { roughness: 0.5 });
+    addBox(ldrGroup, 0.36, 0.22, 0.36, 0.15, 0.28, 0, 0x0284c7);
+    const ldrHead = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.18, 0.1, 16),
+      new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.4 })
+    );
+    ldrHead.rotation.z = Math.PI / 2;
+    ldrHead.position.set(-1.15, 0.24, 0);
+    ldrGroup.add(ldrHead);
+    registerComponent('ldr', ldrGroup, 'LDR Light Sensor', 'Measures ambient classroom brightness to control automatic lighting.', [-5.95, 0.8, 0.1]);
+
+    // --- 7. LEFT-TOP: Slide Potentiometer ("Door Action") ---
+    const potGroup = new THREE.Group();
+    potGroup.position.set(-4.15, 0, -1.65);
+    scene.add(potGroup);
+
+    addBox(potGroup, 0.72, 0.25, 2.9, 0, 0.18, 0, 0x94a3b8, { roughness: 0.45 });
+    addBox(potGroup, 0.16, 0.12, 2.3, 0, 0.31, 0, 0x1e293b);
+    const potKnob = addBox(potGroup, 0.85, 0.36, 0.52, 0, 0.44, 0.95, 0x0f172a, { roughness: 0.35 });
+    addBox(potKnob, 0.86, 0.04, 0.08, 0, 0.19, 0, 0xe2e8f0);
+    registerComponent('pot', potGroup, 'Door Action (Pot)', 'Slide potentiometer simulating door opening percentage (0% - 100%).', [-4.15, 1.05, -1.65]);
+
+    // --- 8. TOP-LEFT: Green Push Button ("Curtain Control Suis") ---
+    const btnGroup = new THREE.Group();
+    btnGroup.position.set(-3.1, 0, -3.7);
+    scene.add(btnGroup);
+
+    addBox(btnGroup, 0.92, 0.18, 0.92, 0, 0.14, 0, 0xe2e8f0, { roughness: 0.4 });
+    const btnCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.3, 0.26, 20),
+      new THREE.MeshStandardMaterial({ color: 0x16a34a, emissive: 0x15803d, emissiveIntensity: 0.2 })
+    );
+    btnCap.position.set(0, 0.32, 0);
+    btnCap.castShadow = true;
+    btnGroup.add(btnCap);
+
+    // --- 9. TOP-CENTER: Status LEDs (Red = Light, Green = Aircond) ---
+    const redLedGroup = new THREE.Group();
+    redLedGroup.position.set(-2.7, 0, -2.0);
+    scene.add(redLedGroup);
+    const redLedMat = new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.15, transparent: true, opacity: 0.92 });
+    const redLedBulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), redLedMat);
+    redLedBulb.position.set(0, 0.42, 0);
+    redLedGroup.add(redLedBulb);
+    const redPoint = new THREE.PointLight(0xef4444, 0, 3.2);
+    redPoint.position.set(0, 0.6, 0);
+    redLedGroup.add(redPoint);
+    addBox(redLedGroup, 0.08, 0.32, 0.08, 0, 0.18, 0, 0x94a3b8, { metalness: 0.9 });
+    registerComponent('redLed', redLedGroup, 'Light Status LED', 'Red indicator LED showing ceiling light state (ON / OFF).', [-2.7, 0.95, -2.0]);
+
+    const greenLedGroup = new THREE.Group();
+    greenLedGroup.position.set(-2.0, 0, -2.0);
+    scene.add(greenLedGroup);
+    const greenLedMat = new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x22c55e, emissiveIntensity: 0.15, transparent: true, opacity: 0.92 });
+    const greenLedBulb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 16, 16), greenLedMat);
+    greenLedBulb.position.set(0, 0.42, 0);
+    greenLedGroup.add(greenLedBulb);
+    const greenPoint = new THREE.PointLight(0x22c55e, 0, 3.2);
+    greenPoint.position.set(0, 0.6, 0);
+    greenLedGroup.add(greenPoint);
+    addBox(greenLedGroup, 0.08, 0.32, 0.08, 0, 0.18, 0, 0x94a3b8, { metalness: 0.9 });
+    registerComponent('greenLed', greenLedGroup, 'Aircond Status LED', 'Green indicator LED showing air-conditioning unit state (ON / OFF).', [-2.0, 0.95, -2.0]);
+
+    // --- 10. TOP-CENTER: Servo Motor ("Curtain Status") ---
+    const servoGroup = new THREE.Group();
+    servoGroup.position.set(-0.85, 0, -3.15);
+    scene.add(servoGroup);
+
+    addBox(servoGroup, 0.95, 0.72, 1.85, 0, 0.4, 0, 0x475569, { roughness: 0.45 });
+    addBox(servoGroup, 0.98, 0.12, 2.35, 0, 0.56, 0, 0x334155);
+
+    const servoHornPivot = new THREE.Group();
+    servoHornPivot.position.set(0, 0.84, 0.25);
+    servoGroup.add(servoHornPivot);
+    const hornShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.16, 16), new THREE.MeshStandardMaterial({ color: 0xe2e8f0 }));
+    servoHornPivot.add(hornShaft);
+    addBox(servoHornPivot, 2.1, 0.08, 0.22, 0, 0.06, 0, 0xf8fafc);
+
+    // Register Curtain Button & Servo together as Step 8
+    registerComponent('curtain', [btnGroup, servoGroup], 'Curtain Suis & Servo', 'Motorized servo & push button toggling curtains 0° (Closed) to 90° (Open).', [-1.95, 1.35, -3.45]);
+
+    // --- 11. CENTER-TOP: Black Piezo Buzzer ---
+    const buzzerGroup = new THREE.Group();
+    buzzerGroup.position.set(-0.8, 0, -0.85);
+    scene.add(buzzerGroup);
+
+    const buzzBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.58, 0.58, 0.42, 28),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
+    );
+    buzzBody.position.set(0, 0.24, 0);
+    buzzBody.castShadow = true;
+    buzzerGroup.add(buzzBody);
+    const buzzHole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.18, 0.44, 20),
+      new THREE.MeshStandardMaterial({ color: 0x020617 })
+    );
+    buzzHole.position.set(0, 0.24, 0);
+    buzzerGroup.add(buzzHole);
+    const buzzLight = new THREE.PointLight(0xef4444, 0, 3.0);
+    buzzLight.position.set(0, 0.75, 0);
+    buzzerGroup.add(buzzLight);
+    registerComponent('buzzer', buzzerGroup, 'Piezo Buzzer', 'Audible alarm buzzer triggered when room temperature exceeds 50°C.', [-0.8, 0.95, -0.85]);
+
+    // =========================================================================
+    // 4. COMPLETE 90-DEGREE ORTHOGONAL WIRING AUDIT
+    // =========================================================================
+
+    // --- RED WIRES (VCC / 3.3V / 5V Power Bus) ---
+    // ESP32 3V3/5V -> Main Power Rail -> DHT22 VCC
+    createOrthoWire([[-0.42, 0.20, 2.75], [0.85, 0.20, 2.75], [0.85, 0.20, 4.63], [-0.2, 0.20, 4.63]], 0xef4444);
+    // Main Power Rail -> Bottom Bus -> PIR VCC
+    createOrthoWire([[0.85, 0.20, 3.35], [-4.8, 0.20, 3.35], [-4.8, 0.20, 2.55], [-4.95, 0.20, 2.55]], 0xef4444);
+    // PIR Bus -> Door Potentiometer VCC
+    createOrthoWire([[-4.8, 0.20, 2.55], [-4.55, 0.20, 2.55], [-4.55, 0.20, -0.2], [-4.15, 0.20, -0.2]], 0xef4444);
+    // Door Potentiometer Bus -> LDR VCC
+    createOrthoWire([[-4.55, 0.20, 0.25], [-4.9, 0.20, 0.25]], 0xef4444);
+    // ESP32 -> Vertical Red Rail -> LCD VCC
+    createOrthoWire([[0.85, 0.20, 2.75], [0.85, 0.20, -3.40], [2.4, 0.20, -3.40]], 0xef4444);
+    // Vertical Red Rail -> TFT VCC
+    createOrthoWire([[0.85, 0.20, 0.80], [2.65, 0.20, 0.80]], 0xef4444);
+    // Servo Red VCC wire
+    createOrthoWire([[0.85, 0.20, -2.55], [-0.45, 0.20, -2.55], [-0.45, 0.20, -2.20]], 0xef4444);
+
+    // --- BLACK WIRES (GND Ground Bus - Crisp Straight 90-degree Turns) ---
+    // ESP32 GND -> Main Black Vertical GND Rail -> DHT22 GND
+    createOrthoWire([[-0.42, 0.23, 2.35], [1.10, 0.23, 2.35], [1.10, 0.23, 4.07], [-0.2, 0.23, 4.07]], 0x111827);
+    // LCD GND (straight out from pin -> 90° turn down into main black GND rail!)
+    createOrthoWire([[2.4, 0.23, -3.65], [1.10, 0.23, -3.65], [1.10, 0.23, 2.35]], 0x111827);
+    // TFT GND -> Main Black Vertical GND Rail
+    createOrthoWire([[2.65, 0.23, 1.00], [1.10, 0.23, 1.00]], 0x111827);
+    // ESP32 Left GND -> PIR GND
+    createOrthoWire([[-2.18, 0.23, 2.55], [-4.95, 0.23, 2.55]], 0x111827);
+    // PIR GND -> LDR GND
+    createOrthoWire([[-3.65, 0.23, 2.55], [-3.65, 0.23, -0.05], [-4.9, 0.23, -0.05]], 0x111827);
+    // Door Potentiometer GND
+    createOrthoWire([[-3.65, 0.23, -0.05], [-3.65, 0.23, -3.10], [-4.15, 0.23, -3.10]], 0x111827);
+    // Curtain Button GND
+    createOrthoWire([[-3.65, 0.23, -3.10], [-3.65, 0.23, -3.70], [-3.55, 0.23, -3.70]], 0x111827);
+    // Red & Green LEDs GND -> Buzzer GND -> Main Left GND
+    createOrthoWire([[-2.7, 0.23, -1.85], [-2.0, 0.23, -1.85], [-2.0, 0.23, -0.85], [-1.38, 0.23, -0.85]], 0x111827);
+    createOrthoWire([[-2.7, 0.23, -1.85], [-3.65, 0.23, -1.85]], 0x111827);
+    // Servo GND
+    createOrthoWire([[-2.0, 0.23, -1.85], [-1.15, 0.23, -1.85], [-1.15, 0.23, -2.20]], 0x111827);
+
+    // --- GREEN WIRES (Signals: I2C SDA/SCL, PIR, LDR, DHT22, Door Pot, Curtain Button) ---
+    // LCD SDA
+    createOrthoWire([[-0.42, 0.27, 1.15], [1.90, 0.27, 1.15], [1.90, 0.27, -3.15], [2.4, 0.27, -3.15]], 0x22c55e);
+    // LCD SCL
+    createOrthoWire([[-0.42, 0.29, 0.95], [2.05, 0.29, 0.95], [2.05, 0.29, -2.90], [2.4, 0.29, -2.90]], 0x16a34a);
+    // PIR OUT
+    createOrthoWire([[-2.18, 0.27, 1.95], [-4.95, 0.27, 1.95], [-4.95, 0.27, 2.20]], 0x22c55e);
+    // LDR AO
+    createOrthoWire([[-2.18, 0.27, 0.95], [-4.70, 0.27, 0.95], [-4.70, 0.27, 0.10], [-4.9, 0.27, 0.10]], 0x22c55e);
+    // Door Pot SIG
+    createOrthoWire([[-2.18, 0.29, 0.75], [-3.85, 0.29, 0.75], [-3.85, 0.29, -0.20], [-3.95, 0.29, -0.20]], 0x16a34a);
+    // DHT22 Data
+    createOrthoWire([[-0.42, 0.27, 1.95], [0.55, 0.27, 1.95], [0.55, 0.27, 4.35], [-0.2, 0.27, 4.35]], 0x22c55e);
+    // Curtain Button SIG
+    createOrthoWire([[-2.18, 0.31, 0.55], [-3.35, 0.31, 0.55], [-3.35, 0.31, -3.25], [-3.1, 0.31, -3.25]], 0x15803d);
+
+    // --- MAGENTA / PINK WIRES (7 SPI Wires for ILI9341 TFT) ---
+    const spiOffsets = [-0.2, -0.02, 0.16, 0.34, 0.52, 0.7, 0.88];
+    spiOffsets.forEach((off, idx) => {
+      const ez = 0.35 + idx * 0.2;
+      const laneX = 1.32 + idx * 0.085;
+      createOrthoWire([
+        [-0.42, 0.31, ez],
+        [laneX, 0.31, ez],
+        [laneX, 0.31, 1.35 + off],
+        [2.65, 0.31, 1.35 + off]
+      ], 0xe879f9, 0.025);
+    });
+
+    // --- YELLOW (Light Status Red LED) ---
+    createOrthoWire([[-2.18, 0.33, 1.35], [-2.7, 0.33, 1.35], [-2.7, 0.33, -1.85]], 0xfacc15);
+
+    // --- CYAN (Aircond Status Green LED & Servo Signal) ---
+    createOrthoWire([[-2.18, 0.35, 1.15], [-2.38, 0.35, 1.15], [-2.38, 0.35, -1.85], [-2.0, 0.35, -1.85]], 0x06b6d4);
+    createOrthoWire([[-2.0, 0.35, -1.85], [-0.85, 0.35, -1.85], [-0.85, 0.35, -2.20]], 0x38bdf8);
+
+    // --- BLUE (Piezo Buzzer Signal) ---
+    createOrthoWire([[-2.18, 0.33, 2.15], [-2.95, 0.33, 2.15], [-2.95, 0.33, -0.55], [-1.38, 0.33, -0.55]], 0x3b82f6);
+
+    // =========================================================================
+    // 5. PRESENTATION SPOTLIGHT SYSTEM (Strictly Follows Script Order)
+    // =========================================================================
+    const presentationSteps = [
+      {
+        key: 'esp32',
+        title: '1. ESP32 MICROCONTROLLER',
+        desc: 'the main controller, collecting sensor readings, executing control logic, and syncing with Blynk.',
+        camPos: [-1.3, 4.2, 5.8],
+        target: [-1.3, 0.3, 1.55]
+      },
+      {
+        key: 'pir',
+        title: '2. PIR MOTION SENSOR',
+        desc: 'detects movement to indicate occupancy',
+        camPos: [-5.7, 3.6, 5.8],
+        target: [-5.7, 0.3, 2.35]
+      },
+      {
+        key: 'ldr',
+        title: '3. LDR BRIGHTNESS SENSOR',
+        desc: 'measures ambient light',
+        camPos: [-5.95, 3.4, 3.8],
+        target: [-5.95, 0.25, 0.1]
+      },
+      {
+        key: 'dht22',
+        title: '4. DHT22 SENSOR',
+        desc: 'tracks room heat and moisture',
+        camPos: [-1.3, 3.2, 7.6],
+        target: [-1.3, 0.3, 4.35]
+      },
+      {
+        key: 'pot',
+        title: '5. DOOR POSITION SENSOR (POTENTIOMETER)',
+        desc: 'tracks door opening',
+        camPos: [-4.15, 4.2, 2.2],
+        target: [-4.15, 0.3, -1.65]
+      },
+      {
+        key: 'curtain',
+        title: '8. CURTAIN CONTROL SUIS & SERVO',
+        desc: 'Motorized curtains move using a push button',
+        camPos: [-1.95, 4.8, 1.4],
+        target: [-1.95, 0.35, -3.45]
+      },
+      {
+        key: 'buzzer',
+        title: '9. ALARM BUZZER',
+        desc: 'safety alerts',
+        camPos: [-0.8, 3.2, 2.5],
+        target: [-0.8, 0.25, -0.85]
+      },
+      {
+        key: 'lcd',
+        title: '10. LCD DISPLAY',
+        desc: 'above the door shows OCCUPIED or AVAILABLE',
+        camPos: [5.1, 4.8, 2.4],
+        target: [5.1, 0.35, -2.55]
+      },
+      {
+        key: 'tft',
+        title: '11. ILI9341 TFT DISPLAY',
+        desc: 'shows live temperature, humidity, brightness, motion, door status, device states, and recommendations',
+        camPos: [5.1, 5.2, 5.8],
+        target: [5.1, 0.35, 1.35]
+      }
+    ];
+
+    let camMoving = false;
+    const targetCamPos = new THREE.Vector3();
+    const targetLookAt = new THREE.Vector3();
+
+    function applySpotlight(stepIndex) {
+      state.activeStep = stepIndex;
+
+      if (stepIndex < 0) {
+        // Restore full brightness to all components and wires
+        Object.values(compGroups).forEach(cg => {
+          cg.materials.forEach(m => {
+            m.mat.opacity = m.origOpacity;
+            m.mat.transparent = m.origTransparent;
+            if (m.origColor && m.mat.color) m.mat.color.copy(m.origColor);
+            if (m.origEmissive && m.mat.emissive) {
+              m.mat.emissive.copy(m.origEmissive);
+              m.mat.emissiveIntensity = m.origEmissiveIntensity;
+            }
+          });
+          if (cg.labelEl) cg.labelEl.style.opacity = '1';
+        });
+        allWires.forEach(w => {
+          w.mat.color.copy(w.origColor);
+          w.mat.opacity = 1;
+          w.mat.transparent = false;
+        });
+        ambientLight.intensity = 0.56;
+        dirLight.intensity = 0.92;
+        spotFocusLight.intensity = 0;
+
+        // UI Reset
+        $('spotlight-card').classList.add('hidden');
+        $('callout-svg').classList.add('hidden');
+
+        // Smooth zoom back out to Overview
+        targetCamPos.set(0.5, 11.5, 11.2);
+        targetLookAt.set(0.4, 0.3, 0);
+        camMoving = true;
+        return;
+      }
+
+      const step = presentationSteps[stepIndex];
+      const activeKey = step.key;
+
+      // Dim all other components, keep ONLY the active component bright
+      Object.entries(compGroups).forEach(([key, cg]) => {
+        const isActive = key === activeKey;
+        cg.materials.forEach(m => {
+          if (isActive) {
+            m.mat.opacity = m.origOpacity;
+            m.mat.transparent = m.origTransparent;
+            if (m.origColor && m.mat.color) m.mat.color.copy(m.origColor);
+            if (m.origEmissive && m.mat.emissive) {
+              m.mat.emissive.copy(m.origEmissive);
+              m.mat.emissiveIntensity = m.origEmissiveIntensity;
+            }
+          } else {
+            m.mat.transparent = true;
+            m.mat.opacity = 0.15;
+            if (m.origColor && m.mat.color) {
+              m.mat.color.copy(m.origColor).multiplyScalar(0.18);
+            }
+            if (m.mat.emissive) {
+              m.mat.emissiveIntensity = 0;
+            }
+          }
+        });
+        if (cg.labelEl) {
+          cg.labelEl.style.opacity = isActive ? '0' : '0.12';
+        }
+      });
+
+      // Dim wires strongly during spotlight
+      allWires.forEach(w => {
+        w.mat.transparent = true;
+        w.mat.opacity = 0.15;
+        w.mat.color.copy(w.origColor).multiplyScalar(0.25);
+      });
+
+      // Stronger ambient drop for high presentation contrast
+      ambientLight.intensity = 0.22;
+      dirLight.intensity = 0.42;
+
+      // Move white focus spotlight over the active component
+      const anchor = compGroups[activeKey].anchor;
+      spotFocusLight.position.set(anchor.x, anchor.y + 2.5, anchor.z);
+      spotFocusLight.intensity = 2.1;
+      $('sc-step').textContent = `STEP ${stepIndex + 1} / ${presentationSteps.length}`;
+      $('sc-title').textContent = step.title;
+      $('sc-desc').textContent = step.desc;
+      $('spotlight-card').classList.remove('hidden');
+      $('callout-svg').classList.remove('hidden');
+
+      // Smoothly zoom camera to component
+      targetCamPos.set(...step.camPos);
+      targetLookAt.set(...step.target);
+      camMoving = true;
+    }
+
+    function nextStep() {
+      if (state.activeStep === -1) {
+        applySpotlight(0);
+      } else if (state.activeStep < presentationSteps.length - 1) {
+        applySpotlight(state.activeStep + 1);
+      } else {
+        // After Step 11, exit spotlight and show full board
+        applySpotlight(-1);
+      }
+    }
+
+    function prevStep() {
+      if (state.activeStep > 0) {
+        applySpotlight(state.activeStep - 1);
+      } else {
+        applySpotlight(-1);
+      }
+    }
+
+    // =========================================================================
+    // 6. UPDATE VISUALS & UI
+    // =========================================================================
+    function updateAll() {
+      const alarm = isAlarmActive();
+
+      $('btn-motion').textContent = state.motion ? 'DETECTED (OCCUPIED)' : 'NONE (AVAILABLE)';
+      $('btn-motion').className = state.motion
+        ? 'px-3.5 py-2 rounded-lg text-[13px] font-bold bg-rose-600 hover:bg-rose-500 text-white shadow-md transition whitespace-nowrap'
+        : 'px-3.5 py-2 rounded-lg text-[13px] font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md transition whitespace-nowrap';
+
+      $('alarm-vignette').classList.toggle('hidden', !alarm);
+
+      redLedMat.emissiveIntensity = state.lightOn ? 1.8 : 0.15;
+      redPoint.intensity = state.lightOn ? 1.4 : 0;
+      greenLedMat.emissiveIntensity = state.acOn ? 1.8 : 0.15;
+      greenPoint.intensity = state.acOn ? 1.4 : 0;
+
+      drawLCD();
+      drawTFT();
+    }
+
+    $('btn-motion').onclick = () => { state.motion = !state.motion; updateAll(); };
+
+    $('hideUI').onclick = () => {
+      const hide = !$('left-hud').hidden;
+      ['left-hud', 'pir-widget', 'navigation'].forEach(id => $(id).hidden = hide);
+      $('hideUI').textContent = hide ? 'Show UI' : 'Hide UI';
+    };
+
+    // Camera Presets
+    const cams = {
+      overview:  [[0.5, 11.5, 11.2], [0.4, 0.3, 0]],
+      top:       [[0.4, 15.8, 1.2],  [0.4, 0.2, 0.2]],
+      displays:  [[5.1, 6.4, 5.2],   [5.1, 0.3, -0.6]],
+      sensors:   [[-4.8, 6.2, 5.8],  [-4.2, 0.3, 0.8]],
+      actuators: [[-1.8, 6.0, -7.2], [-1.8, 0.4, -2.1]]
+    };
+
+    window.setCam = function(key) {
+      applySpotlight(-1);
+      const [p, t] = cams[key];
+      targetCamPos.set(...p);
+      targetLookAt.set(...t);
+      camMoving = true;
+      document.querySelectorAll('.cam-btn').forEach(b => {
+        const active = b.dataset.cam === key;
+        b.className = active
+          ? 'cam-btn px-3 py-1.5 rounded-xl text-[13px] font-bold bg-sky-500 text-slate-950 transition'
+          : 'cam-btn px-3 py-1.5 rounded-xl text-[13px] font-semibold text-slate-100 hover:bg-slate-800 transition';
+      });
+    };
+    controls.addEventListener('start', () => camMoving = false);
+
+    // Raycast Hover & Click-to-Spotlight / Click-to-Advance
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const tooltip = $('hover-tooltip');
+    let pointerDownPos = { x: 0, y: 0 };
+
+    renderer.domElement.addEventListener('pointerdown', e => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    renderer.domElement.addEventListener('pointerup', e => {
+      const dx = Math.abs(e.clientX - pointerDownPos.x);
+      const dy = Math.abs(e.clientY - pointerDownPos.y);
+      if (dx > 6 || dy > 6) return; // Ignore drags
+
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactiveMeshes, false);
+
+      // During Presentation Mode: clicking anywhere on the canvas advances to the next step
+      if (state.activeStep >= 0) {
+        nextStep();
+        return;
+      }
+
+      // Outside Presentation Mode: clicking directly on a component spotlights it
+      if (hits.length > 0 && hits[0].object.userData.info) {
+        const key = hits[0].object.userData.info.key;
+        const idx = presentationSteps.findIndex(s => s.key === key);
+        if (idx >= 0) applySpotlight(idx);
+      }
+    });
+
+    renderer.domElement.addEventListener('pointermove', e => {
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactiveMeshes, false);
+      if (hits.length > 0 && hits[0].object.userData.info && state.activeStep === -1) {
+        const info = hits[0].object.userData.info;
+        tooltip.classList.remove('hidden');
+        tooltip.style.left = `${e.clientX + 14}px`;
+        tooltip.style.top = `${e.clientY + 14}px`;
+        $('tt-title').textContent = info.name;
+        $('tt-desc').textContent = info.desc;
+        renderer.domElement.style.cursor = 'pointer';
+      } else {
+        tooltip.classList.add('hidden');
+        renderer.domElement.style.cursor = state.activeStep >= 0 ? 'pointer' : 'grab';
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 7. MAIN ANIMATION LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = clock.elapsedTime;
+
+      if (camMoving) {
+        camera.position.lerp(targetCamPos, 0.08);
+        controls.target.lerp(targetLookAt, 0.08);
+        if (camera.position.distanceTo(targetCamPos) < 0.05) camMoving = false;
+      }
+      controls.update();
+
+      const targetKnobZ = 0.95 - (state.doorPercent / 100) * 1.9;
+      potKnob.position.z += (targetKnobZ - potKnob.position.z) * 0.14;
+
+      const targetServoRot = state.curtainOpen ? Math.PI / 2 : 0;
+      servoHornPivot.rotation.y += (targetServoRot - servoHornPivot.rotation.y) * 0.12;
+
+      if (isAlarmActive()) {
+        buzzLight.intensity = Math.sin(t * 14) > 0 ? 2.4 : 0.2;
+      } else {
+        buzzLight.intensity = 0;
+      }
+
+      // Project floating 3D labels
+      if (state.showLabels) {
+        labelAnchors.forEach(({ el, pos }) => {
+          const v = pos.clone().project(camera);
+          if (v.z > 1) {
+            el.style.display = 'none';
+          } else {
+            el.style.display = 'block';
+            el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`;
+            el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`;
+          }
+        });
+      }
+
+      // Project floating blue-highlighted presentation callout card + pointer line
+      if (state.activeStep >= 0) {
+        const step = presentationSteps[state.activeStep];
+        const anchor = compGroups[step.key].anchor;
+        const proj = anchor.clone().project(camera);
+        const ax = (proj.x * 0.5 + 0.5) * window.innerWidth;
+        const ay = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+
+        const card = $('spotlight-card');
+        const placeRight = ax < window.innerWidth * 0.55;
+        const cardW = card.offsetWidth || 270;
+        const cardH = card.offsetHeight || 130;
+
+        let cx = placeRight ? ax + 78 : ax - cardW - 78;
+        let cy = ay - cardH * 0.5;
+        cx = Math.max(16, Math.min(window.innerWidth - cardW - 16, cx));
+        cy = Math.max(100, Math.min(window.innerHeight - cardH - 80, cy));
+
+        card.style.left = `${cx}px`;
+        card.style.top = `${cy}px`;
+
+        const lineEndX = placeRight ? cx : cx + cardW;
+        const lineEndY = cy + cardH * 0.5;
+        $('callout-line').setAttribute('x1', ax);
+        $('callout-line').setAttribute('y1', ay);
+        $('callout-line').setAttribute('x2', lineEndX);
+        $('callout-line').setAttribute('y2', lineEndY);
+        $('callout-dot').setAttribute('cx', ax);
+        $('callout-dot').setAttribute('cy', ay);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = () => {
+      updateAll();
+      applySpotlight(0); // Auto-start presentation immediately on load
+      animate();
+    };
+  </script>
+</body>
+</html>

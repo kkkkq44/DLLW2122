@@ -1,0 +1,861 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IoT-Based Automated Lighting, Air-Conditioning &amp; Occupancy Monitoring System</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background:
+        radial-gradient(circle at 78% 18%, rgba(14, 165, 233, 0.22), transparent 46%),
+        radial-gradient(circle at 60% 85%, rgba(6, 182, 212, 0.14), transparent 50%),
+        linear-gradient(135deg, #0b1120 0%, #0d1d2e 45%, #0f293a 100%);
+      color: #f8fafc;
+      user-select: none;
+    }
+
+    /* Subtle faint cyan blueprint grid on the right */
+    .blueprint-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        linear-gradient(rgba(56, 189, 248, 0.08) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.08) 1px, transparent 1px);
+      background-size: 46px 46px;
+      mask-image: linear-gradient(90deg, transparent 22%, rgba(0,0,0,0.45) 55%, rgba(0,0,0,0.95) 100%);
+      -webkit-mask-image: linear-gradient(90deg, transparent 22%, rgba(0,0,0,0.45) 55%, rgba(0,0,0,0.95) 100%);
+    }
+
+    /* Full-screen Three.js canvas layer */
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    /* Soft left-side vignette so typography stays ultra-crisp */
+    .left-scrim {
+      position: fixed;
+      inset: 0;
+      z-index: 2;
+      pointer-events: none;
+      background: linear-gradient(90deg, rgba(11, 17, 32, 0.90) 0%, rgba(11, 17, 32, 0.65) 33%, rgba(11, 17, 32, 0.0) 62%);
+    }
+
+    /* Glassmorphic Team Members card matching cover slide */
+    .team-card {
+      background: linear-gradient(145deg, rgba(14, 116, 144, 0.32) 0%, rgba(15, 23, 42, 0.72) 100%);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 2px solid rgba(34, 211, 238, 0.78);
+      box-shadow:
+        0 18px 40px rgba(2, 6, 23, 0.58),
+        0 0 28px rgba(34, 211, 238, 0.28),
+        inset 0 1px 0 rgba(165, 243, 252, 0.42);
+      clip-path: polygon(0 0, 82% 0, 100% 100%, 0% 100%);
+    }
+
+    /* Minimal control pills */
+    .ctrl-pill {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      transition: all 0.2s ease;
+    }
+    .ctrl-pill:hover {
+      background: rgba(14, 116, 144, 0.45);
+      border-color: rgba(125, 211, 252, 0.8);
+      transform: translateY(-1px);
+    }
+    .ctrl-pill.active {
+      background: rgba(14, 165, 233, 0.9);
+      color: #082f49;
+      border-color: #7dd3fc;
+      font-weight: 700;
+    }
+
+    /* Entrance animations */
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(22px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    .anim-in {
+      opacity: 0;
+      animation: fadeSlideUp 0.75s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    .delay-1 { animation-delay: 0.08s; }
+    .delay-2 { animation-delay: 0.22s; }
+    .delay-3 { animation-delay: 0.36s; }
+    .delay-4 { animation-delay: 0.50s; }
+    .delay-5 { animation-delay: 0.64s; }
+
+    .cyan-glow-text {
+      text-shadow: 0 0 18px rgba(34, 211, 238, 0.38);
+    }
+
+    /* ===== Larger typography =====
+       --u follows the screen size (16px on a 1600x900 screen), so the text never outgrows the slide */
+    :root { --u: min(1vw, 1.78vh); }
+    main h1 { font-size: calc(var(--u) * 4.3) !important; line-height: 1.08 !important; }
+    main header p { font-size: calc(var(--u) * 1.75) !important; line-height: 1.4 !important; }
+    main section { max-width: none !important; }
+    main section h2 { font-size: calc(var(--u) * 1.65) !important; line-height: 1.4 !important; }
+    main section li { font-size: calc(var(--u) * 1.45) !important; line-height: 1.45 !important; }
+    main section li span { width: .38em !important; height: .38em !important; }
+    .team-card { padding: calc(var(--u) * 1.1) calc(var(--u) * 7) calc(var(--u) * 1.1) calc(var(--u) * 1.6) !important; }
+    .team-card h3 { font-size: calc(var(--u) * 1.55) !important; line-height: 1.4 !important; }
+    .team-card li { font-size: calc(var(--u) * 1.3) !important; line-height: 1.45 !important; }
+    /* spacing scales together with the text */
+    main { padding: calc(var(--u) * 2.2) calc(var(--u) * 3.5) calc(var(--u) * 1.3) !important; }
+    main header > * + * { margin-top: calc(var(--u) * .7) !important; }
+    main section { padding: 0 !important; }
+    main section > * + * { margin-top: calc(var(--u) * 1.2) !important; }
+    main section h2 { margin-bottom: calc(var(--u) * .25) !important; }
+    main section ul > * + *, .team-card ul > * + * { margin-top: calc(var(--u) * .2) !important; }
+    .team-card h3 { margin-bottom: calc(var(--u) * .35) !important; }
+    main header p { text-shadow: 0 2px 10px #0b1120, 0 0 6px #0b1120; }
+  </style>
+</head>
+<body>
+  <!-- Faint cyan blueprint grid -->
+  <div class="blueprint-grid"></div>
+
+  <!-- Live Three.js r128 3D Isometric Digital Twin -->
+  <div id="canvas-container"></div>
+
+  <!-- Readability gradient scrim on left -->
+  <div class="left-scrim"></div>
+
+  <!-- Left Overlay Typography (matches Gemini_Generated_Image_2.jpeg) -->
+  <main class="pointer-events-none fixed inset-0 z-10 flex flex-col justify-between px-8 sm:px-11 lg:px-14 pt-8 sm:pt-10 pb-6 sm:pb-8">
+    <!-- Top Title & Subtitle (wider span to match 3-line slide header) -->
+   <header class="max-w-[92vw] md:max-w-[68vw] lg:max-w-[64vw] space-y-2.5 sm:space-y-3">
+      <h1 class="anim-in delay-1 font-extrabold tracking-[-0.02em] text-white leading-[1.03] text-3xl sm:text-4xl lg:text-[3.15rem] xl:text-[3.65rem] drop-shadow-lg">
+        IoT-Based Automated Lighting,<br class="hidden sm:block" />
+        Air-Conditioning &amp; Occupancy<br class="hidden sm:block" />
+        Monitoring System
+      </h1>
+      <p class="anim-in delay-2 text-[#22d3ee] font-bold text-sm sm:text-base lg:text-[1.22rem] xl:text-[1.35rem] tracking-[0.01em] cyan-glow-text">
+        ESP32-powered lecture room automation synced with Blynk IoT Cloud.
+      </p>
+    </header>
+
+    <!-- Middle Sections: TARGET USERS & THE PROBLEM -->
+    <section class="my-auto pt-4 pb-2 space-y-6 sm:space-y-7 max-w-sm">
+      <div class="anim-in delay-3">
+        <h2 class="text-[#22d3ee] font-extrabold text-sm sm:text-[1.05rem] tracking-[0.08em] uppercase mb-2 cyan-glow-text">
+          Target Users
+        </h2>
+        <ul class="space-y-1.5 text-slate-50 font-semibold text-xs sm:text-[0.95rem] tracking-[0.03em]">
+          <li class="flex items-center gap-2.5"><span class="w-1.5 h-1.5 rounded-full bg-white shrink-0"></span>FACILITY MANAGERS</li>
+          <li class="flex items-center gap-2.5"><span class="w-1.5 h-1.5 rounded-full bg-white shrink-0"></span>LECTURERS</li>
+          <li class="flex items-center gap-2.5"><span class="w-1.5 h-1.5 rounded-full bg-white shrink-0"></span>STUDENTS</li>
+        </ul>
+      </div>
+
+      <div class="anim-in delay-4">
+        <h2 class="text-[#22d3ee] font-extrabold text-sm sm:text-[1.05rem] tracking-[0.08em] uppercase mb-2 cyan-glow-text">
+          The Problem
+        </h2>
+        <ul class="space-y-1.5 text-slate-50 font-semibold text-xs sm:text-[0.95rem] tracking-[0.03em]">
+          <li class="flex items-center gap-2.5"><span class="w-1.5 h-1.5 rounded-full bg-white shrink-0"></span>WASTED ENERGY</li>
+          <li class="flex items-center gap-2.5"><span class="w-1.5 h-1.5 rounded-full bg-white shrink-0"></span>CLASS INTERRUPTION</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- Bottom-Left Glassmorphic Team Members Card -->
+    <div class="anim-in delay-5 team-card rounded-2xl px-8 py-100 pr-14 sm:pr-20 w-fit min-w-[300px] sm:min-w-[440px] max-w-[90vw] pointer-events-auto">
+      <h3 class="text-white font-extrabold text-sm sm:text-[0.55rem] tracking-[0.06em] uppercase mb-2">
+        Team Members
+      </h3>
+      <ul class="space-y-1 text-xs sm:text-[0.70rem] font-semibold tracking-[0.02em] text-slate-50/95 leading-snug">
+        <li>• TAN KAI QI</li>
+        <li>• LO QIAO NING</li>
+        <li>• YAP CHEE YING</li>
+        <li>• CHAARUMATHIA A/P SRITARAN</li>
+        <li>• AIN NURSHOFIYAH BINTI MUHAMMED KUSAIRI</li>
+        <li> </li>
+      </ul>
+    </div>
+  </main>
+
+  <!-- Compact Bottom-Right Interactive Controls -->
+  <div class="fixed bottom-4 right-4 z-20 flex flex-wrap items-center justify-end gap-1.5">
+    <button id="btn-ac" class="ctrl-pill active px-3 py-1.5 rounded-full text-[11px] font-semibold text-white cursor-pointer flex items-center gap-1.5">
+      <span class="w-2 h-2 rounded-full bg-cyan-200 inline-block"></span> AC: ON
+    </button>
+    <button id="btn-people" class="ctrl-pill active px-3 py-1.5 rounded-full text-[11px] font-semibold text-white cursor-pointer">
+      People: PLAY
+    </button>
+    <button id="btn-cam" class="ctrl-pill px-3 py-1.5 rounded-full text-[11px] font-semibold text-slate-200 cursor-pointer">
+      Camera: Parallax
+    </button>
+    <button id="btn-fs" class="ctrl-pill px-3 py-1.5 rounded-full text-[11px] font-semibold text-slate-200 cursor-pointer" title="Toggle Fullscreen">
+      ⛶ Fullscreen
+    </button>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+
+    // =========================================================================
+    // 1. APP STATE
+    // =========================================================================
+    const state = {
+      acOn: true,
+      peoplePlaying: true,
+      orbitMode: false // false = gentle mouse parallax sway, true = free OrbitControls drag
+    };
+
+    // =========================================================================
+    // 2. THREE.JS r128 SCENE, CAMERA, RENDERER & LIGHTING
+    // =========================================================================
+    const container = $('canvas-container');
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x0b1929, 0.011);
+
+    const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 200);
+    // Offset camera target left-of-center so the 3D building sits nicely on the right side
+    const baseCamPos = new THREE.Vector3(18.5, 22.5, 26.5);
+    const baseTarget = new THREE.Vector3(-1.5, 0.9, 2.2);
+    camera.position.copy(baseCamPos);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.48;
+    controls.minDistance = 12;
+    controls.maxDistance = 58;
+    controls.target.copy(baseTarget);
+    controls.enabled = false; // Start in smooth parallax presentation mode
+
+    // Global lighting
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.58));
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 0.88);
+    sunLight.position.set(-14, 24, 16);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = 70;
+    const sd = 20;
+    sunLight.shadow.camera.left = -sd;
+    sunLight.shadow.camera.right = sd;
+    sunLight.shadow.camera.top = sd;
+    sunLight.shadow.camera.bottom = -sd;
+    scene.add(sunLight);
+
+    const cyanRim = new THREE.DirectionalLight(0x38bdf8, 0.35);
+    cyanRim.position.set(18, 12, -14);
+    scene.add(cyanRim);
+
+    // Subtle platform plinth shadow plane beneath the building
+    const plinth = new THREE.Mesh(
+      new THREE.BoxGeometry(22.6, 0.35, 19.6),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 })
+    );
+    plinth.position.set(5.6, -0.35, 4.4);
+    plinth.receiveShadow = true;
+    scene.add(plinth);
+
+    function addBox(parent, w, h, d, x, y, z, color, opts = {}) {
+      const mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: opts.roughness ?? 0.65,
+        metalness: opts.metalness ?? 0.08,
+        emissive: opts.emissive ?? 0x000000,
+        emissiveIntensity: opts.emissiveIntensity ?? 0,
+        transparent: opts.transparent ?? false,
+        opacity: opts.opacity ?? 1
+      });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = opts.castShadow ?? true;
+      m.receiveShadow = opts.receiveShadow ?? true;
+      parent.add(m);
+      return m;
+    }
+
+    // Helper: floating text sign texture
+    function makeSignMesh(text, w, h, bg = '#0f172a', fg = '#f8fafc', fontSize = 86, border = null) {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 160;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 512, 160);
+      if (border) {
+        ctx.strokeStyle = border;
+        ctx.lineWidth = 10;
+        ctx.strokeRect(8, 8, 496, 144);
+      }
+      ctx.fillStyle = fg;
+      ctx.font = `800 ${fontSize}px Inter, Arial, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 256, 82);
+      const tex = new THREE.CanvasTexture(c);
+      return new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide })
+      );
+    }
+
+    // =========================================================================
+    // 3. ARTICULATED 3D STICK FIGURE BUILDER
+    // =========================================================================
+    function createStickman(colorHex, isLecturer = false) {
+      const person = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        roughness: 0.35,
+        metalness: 0.08,
+        emissive: colorHex,
+        emissiveIntensity: 0.14
+      });
+
+      const hipRoot = new THREE.Group();
+      hipRoot.position.y = 0.88;
+      person.add(hipRoot);
+
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.055, 0.56, 12), mat);
+      torso.position.y = 0.28;
+      torso.castShadow = true;
+      hipRoot.add(torso);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.155, 16, 16), mat);
+      head.position.y = 0.71;
+      head.castShadow = true;
+      hipRoot.add(head);
+
+      const makeArm = (sx) => {
+        const sh = new THREE.Group();
+        sh.position.set(sx, 0.51, 0);
+        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.46, 10), mat);
+        arm.position.y = -0.21;
+        arm.castShadow = true;
+        sh.add(arm);
+        hipRoot.add(sh);
+        return sh;
+      };
+      const leftShoulder = makeArm(-0.16);
+      const rightShoulder = makeArm(0.16);
+
+      const makeLeg = (sx) => {
+        const hip = new THREE.Group();
+        hip.position.set(sx, 0.02, 0);
+        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.038, 0.42, 10), mat);
+        thigh.position.y = -0.21;
+        thigh.castShadow = true;
+        hip.add(thigh);
+        const knee = new THREE.Group();
+        knee.position.set(0, -0.42, 0);
+        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.44, 10), mat);
+        shin.position.y = -0.22;
+        shin.castShadow = true;
+        knee.add(shin);
+        hip.add(knee);
+        hipRoot.add(hip);
+        return { hip, knee };
+      };
+      const leftLeg = makeLeg(-0.09);
+      const rightLeg = makeLeg(0.09);
+
+      person.userData = {
+        isLecturer, hipRoot, head, leftShoulder, rightShoulder, leftLeg, rightLeg,
+        phase: Math.random() * Math.PI * 2
+      };
+      return person;
+    }
+
+    // Pose helper for seated people
+    function setSeatedPose(person, armRightX = -0.82, armLeftX = -0.58) {
+      const d = person.userData;
+      d.hipRoot.position.y = 0.52;
+      d.leftLeg.hip.rotation.x = -Math.PI / 2;
+      d.leftLeg.knee.rotation.x = Math.PI / 2;
+      d.rightLeg.hip.rotation.x = -Math.PI / 2;
+      d.rightLeg.knee.rotation.x = Math.PI / 2;
+      d.leftShoulder.rotation.x = armLeftX;
+      d.leftShoulder.rotation.z = 0.16;
+      d.rightShoulder.rotation.x = armRightX;
+      d.rightShoulder.rotation.z = -0.18;
+    }
+
+    // =========================================================================
+    // 4. LECTURE ROOM FACTORY (BK 1 & BK 2) WITH ANIMATED AC & PEOPLE
+    // =========================================================================
+    const acUnits = [];
+    const ceilingGlows = [];
+    const lecturers = [];
+    const seatedStudents = [];
+
+    function createLectureRoom(x, z, rotY, roomName, isMirrored) {
+      const g = new THREE.Group();
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
+      scene.add(g);
+
+      // Floor (9x9)
+      addBox(g, 9.0, 0.2, 9.0, 0, -0.1, 0, 0xcbd5e1, { roughness: 0.78 });
+      const grid = new THREE.GridHelper(9, 18, 0x94a3b8, 0xe2e8f0);
+      grid.position.y = 0.006;
+      g.add(grid);
+
+      // Front Wall (-Z) with Whiteboard
+      addBox(g, 9.2, 3.4, 0.22, 0, 1.7, -4.5, 0xeef2f6, { roughness: 0.85 });
+      addBox(g, 4.4, 1.5, 0.08, -0.2, 1.75, -4.36, 0x334155);
+      const wb = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.2, 1.32),
+        new THREE.MeshBasicMaterial({ color: 0xffffff })
+      );
+      wb.position.set(-0.2, 1.75, -4.31);
+      g.add(wb);
+
+      // Projector above whiteboard
+      addBox(g, 0.45, 0.14, 0.35, -0.2, 3.1, -3.4, 0xcbd5e1);
+
+      // Glowing room sign ("BK 1" / "BK 2") above front wall
+      const sign = makeSignMesh(roomName, 2.3, 0.72, 'rgba(15,23,42,0.0)', '#f8fafc', 110);
+      sign.position.set(0, 3.92, -4.45);
+      g.add(sign);
+
+      // Lecturer Podium
+      addBox(g, 0.95, 1.05, 0.65, 1.25, 0.525, -3.15, 0x78350f, { roughness: 0.55 });
+
+      // Red Lecturer standing behind podium
+      const lec = createStickman(0xef4444, true);
+      lec.position.set(1.25, 0, -3.68);
+      lec.rotation.y = Math.PI;
+      g.add(lec);
+      lecturers.push(lec);
+
+      // Back cutaway wall (+Z)
+      addBox(g, 9.2, 1.15, 0.22, 0, 0.575, 4.5, 0xe2e8f0, { roughness: 0.85 });
+
+      // Left Window Wall (-X) with 2 large windows & blue daylight
+      addBox(g, 0.22, 1.0, 9.0, -4.5, 0.5, 0, 0xeef2f6);
+      addBox(g, 0.22, 0.6, 9.0, -4.5, 3.1, 0, 0xeef2f6);
+      [-4.35, 0, 4.35].forEach(zp => addBox(g, 0.24, 1.8, 0.38, -4.5, 1.9, zp, 0xeef2f6));
+
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xbae6fd, emissive: 0x38bdf8, emissiveIntensity: 0.3, transparent: true, opacity: 0.38, roughness: 0.1
+      });
+      [-2.15, 2.15].forEach(zp => {
+        const glass = new THREE.Mesh(new THREE.PlaneGeometry(3.85, 1.8), glassMat);
+        glass.rotation.y = Math.PI / 2;
+        glass.position.set(-4.5, 1.9, zp);
+        g.add(glass);
+
+        // Grey curtains framing each window
+        addBox(g, 0.08, 1.95, 0.55, -4.32, 1.9, zp - 1.65, 0x64748b, { roughness: 0.85 });
+        addBox(g, 0.08, 1.95, 0.55, -4.32, 1.9, zp + 1.65, 0x64748b, { roughness: 0.85 });
+      });
+
+      // Right Corridor Wall (+X) with Door Opening (Z: -3.05 to -1.95)
+      addBox(g, 0.22, 3.4, 1.45, 4.5, 1.7, -3.775, 0xeef2f6);
+      addBox(g, 0.22, 3.4, 6.45, 4.5, 1.7, 1.275, 0xeef2f6);
+      addBox(g, 0.22, 1.2, 1.1, 4.5, 2.8, -2.5, 0xeef2f6);
+
+      // Door frame + wooden open door
+      addBox(g, 0.28, 0.1, 1.18, 4.5, 2.22, -2.5, 0x334155);
+      addBox(g, 0.08, 2.18, 1.02, 4.95, 1.09, -3.02, 0x7c2d12, { roughness: 0.45 });
+
+      // Exterior glowing status LCD above door
+      const lcd = makeSignMesh('OCCUPIED', 1.05, 0.32, '#3b0712', '#fda4af', 64, '#f43f5e');
+      lcd.rotation.y = Math.PI / 2;
+      lcd.position.set(4.64, 2.55, -2.5);
+      g.add(lcd);
+
+      // Interior glowing TFT screen beside door
+      const tft = makeSignMesh('IOT LIVE', 0.72, 0.52, '#0f172a', '#38bdf8', 56, '#38bdf8');
+      tft.rotation.y = -Math.PI / 2;
+      tft.position.set(4.36, 1.55, -1.35);
+      g.add(tft);
+
+      // Ceiling Light Fixtures (2x2 warm glowing pulsing panels)
+      [[-2.0, -1.8], [2.0, -1.8], [-2.0, 1.8], [2.0, 1.8]].forEach(([lx, lz]) => {
+        const panelMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.5), panelMat);
+        panel.position.set(lx, 3.3, lz);
+        g.add(panel);
+
+        const pt = new THREE.PointLight(0xfef3c7, 0.9, 8.5);
+        pt.position.set(lx, 3.05, lz);
+        g.add(pt);
+        ceilingGlows.push({ pt, panelMat, phase: Math.random() * Math.PI * 2 });
+      });
+
+      // Wall-mounted AC Unit + Animated Louver + Flowing Cyan Airflow Ribbons & Particles
+      const acX = isMirrored ? 2.6 : 2.85;
+      addBox(g, 1.65, 0.38, 0.32, acX, 2.82, -4.24, 0xf8fafc, { roughness: 0.3 });
+      const acLed = addBox(g, 0.1, 0.04, 0.03, acX + 0.6, 2.72, -4.07, 0x22c55e, {
+        emissive: 0x22c55e, emissiveIntensity: 1.0
+      });
+
+      // Oscillating vent louver
+      const louver = addBox(g, 1.38, 0.06, 0.14, acX, 2.63, -4.08, 0x475569);
+
+      // Airflow Group
+      const airGroup = new THREE.Group();
+      airGroup.position.set(acX, 2.58, -4.04);
+      g.add(airGroup);
+
+      // Curved cyan airflow ribbons (sinusoidal animated lines/tubes)
+      const ribbons = [];
+      for (let i = 0; i < 6; i++) {
+        const xOff = (i - 2.5) * 0.23;
+        const pts = [];
+        for (let j = 0; j < 26; j++) {
+          const q = j / 25;
+          pts.push(new THREE.Vector3(xOff, -q * q * 1.15, q * 2.35));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const geo = new THREE.TubeGeometry(curve, 24, 0.024, 6, false);
+        const mat = new THREE.MeshBasicMaterial({
+          color: 0x38bdf8, transparent: true, opacity: 0.52
+        });
+        const mesh = new THREE.Mesh(geo, mat);
+        airGroup.add(mesh);
+        ribbons.push({ mesh, xOff, basePts: pts, mat, offset: i * 0.55 });
+      }
+
+      // Drifting translucent cold-air particles
+      const particles = [];
+      for (let i = 0; i < 46; i++) {
+        const pMat = new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0x7dd3fc : 0xbae6fd,
+          transparent: true,
+          opacity: 0.72
+        });
+        const pMesh = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), pMat);
+        airGroup.add(pMesh);
+        particles.push({ mesh: pMesh, mat: pMat, seed: i * 0.618, lane: (i % 7 - 3) * 0.21 });
+      }
+
+      acUnits.push({ louver, airGroup, acLed, ribbons, particles });
+
+      // 5x5 Grid of Blue Tablet-Arm Chairs with Wooden Desks
+      const seatColors = [0xf97316, 0x0ea5e9, 0x10b981, 0xa855f7, 0xf59e0b];
+      let stuIdx = 0;
+      const seatedSlots = new Set([1, 3, 7, 11, 13, 17, 19, 22]);
+      let slot = 0;
+
+      for (let r = 0; r < 5; r++) {
+        for (let c = 0; c < 5; c++) {
+          const cx = -3.0 + c * 1.38;
+          const cz = -1.6 + r * 1.12;
+
+          // Chair + Tablet
+          addBox(g, 0.46, 0.05, 0.44, cx, 0.44, cz, 0x1e3a8a, { roughness: 0.5 });
+          addBox(g, 0.44, 0.36, 0.05, cx, 0.7, cz + 0.2, 0x1e3a8a, { roughness: 0.5 });
+          addBox(g, 0.28, 0.03, 0.42, cx + 0.22, 0.66, cz - 0.1, 0xd97706, { roughness: 0.45 });
+
+          // Legs
+          [[-0.18, -0.17], [0.18, -0.17], [-0.18, 0.17], [0.18, 0.17]].forEach(([lx, lz]) => {
+            addBox(g, 0.035, 0.44, 0.035, cx + lx, 0.22, cz + lz, 0x1e293b);
+          });
+
+          // Seated Animated Student
+          if (seatedSlots.has(slot)) {
+            const stu = createStickman(seatColors[stuIdx % seatColors.length], false);
+            stu.position.set(cx, 0, cz);
+            stu.rotation.y = Math.PI;
+            setSeatedPose(stu);
+            g.add(stu);
+            seatedStudents.push(stu);
+            stuIdx++;
+          }
+          slot++;
+        }
+      }
+    }
+
+    // Build BK 1 (left/top) & BK 2 (right/mirrored)
+    createLectureRoom(0, 0, 0, 'BK 1', false);
+    createLectureRoom(12.3, 0, Math.PI, 'BK 2', true);
+
+    // =========================================================================
+    // 5. SHARED CORRIDOR, IoT DATA PULSES & WALKING VISITOR
+    // =========================================================================
+    addBox(scene, 3.3, 0.2, 18.6, 6.15, -0.1, 4.3, 0x64748b, { roughness: 0.75 });
+    const corrGrid = new THREE.GridHelper(18.6, 18, 0x475569, 0x94a3b8);
+    corrGrid.position.set(6.15, 0.008, 4.3);
+    corrGrid.scale.set(3.2 / 18.6, 1, 1);
+    scene.add(corrGrid);
+
+    // Glowing cyan IoT data-flow pulses traveling from BK 1 & BK 2 doors -> Teachers' Office
+    const iotPulses = [];
+    const iotPaths = [
+      new THREE.CatmullRomCurve3([new THREE.Vector3(4.65, 0.12, -2.5), new THREE.Vector3(6.15, 0.12, -2.5), new THREE.Vector3(6.15, 0.12, 9.2), new THREE.Vector3(4.6, 0.12, 9.2)]),
+      new THREE.CatmullRomCurve3([new THREE.Vector3(7.65, 0.12, 2.5),  new THREE.Vector3(6.15, 0.12, 2.5),  new THREE.Vector3(6.15, 0.12, 9.2), new THREE.Vector3(4.6, 0.12, 9.2)])
+    ];
+    iotPaths.forEach(curve => {
+      const lineGeo = new THREE.BufferGeometry().setFromPoints(curve.getPoints(48));
+      scene.add(new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.48 })));
+      for (let i = 0; i < 3; i++) {
+        const orb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 12, 12),
+          new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+        );
+        scene.add(orb);
+        iotPulses.push({ orb, curve, offset: i / 3 });
+      }
+    });
+
+    // Corridor Walking Visitor (smoothly walks straight along center X=6.15, never hits walls)
+    const walker = createStickman(0x38bdf8, false);
+    walker.position.set(6.15, 0, -2.2);
+    scene.add(walker);
+
+    // =========================================================================
+    // 6. TEACHERS' OFFICE (BOTTOM-RIGHT) WITH 4 TYPING TEACHERS
+    // =========================================================================
+    const office = new THREE.Group();
+    office.position.set(0, 0, 9.2);
+    scene.add(office);
+
+    addBox(office, 9.0, 0.2, 9.0, 0, -0.1, 0, 0xcbd5e1, { roughness: 0.78 });
+    addBox(office, 9.2, 3.2, 0.22, 0, 1.6, 4.5, 0xeef2f6);
+    addBox(office, 0.22, 3.2, 9.0, -4.5, 1.6, 0, 0xeef2f6);
+    addBox(office, 0.22, 3.2, 3.0, 4.5, 1.6, 3.0, 0xeef2f6);
+    addBox(office, 0.22, 3.2, 3.0, 4.5, 1.6, -3.0, 0xeef2f6);
+    addBox(office, 9.2, 3.2, 0.22, 0, 1.6, -4.6, 0xeef2f6);
+    addBox(office, 0.22, 0.85, 3.0, 4.5, 2.78, 0, 0xeef2f6);
+    // Corridor far wall alongside office
+    addBox(scene, 0.22, 3.2, 9.0, 7.8, 1.6, 9.2, 0xe2e8f0);
+
+    // "TEACHERS' OFFICE" sign
+    const offSign = makeSignMesh("TEACHERS' OFFICE", 2.9, 0.54, '#0f172a', '#ffffff', 60, '#38bdf8');
+    offSign.rotation.y = Math.PI / 2;
+    offSign.position.set(4.65, 2.85, 0);
+    office.add(offSign);
+
+    // Office Ceiling Glow
+    const offLight = new THREE.PointLight(0xfef3c7, 1.3, 9.5);
+    offLight.position.set(0, 3.1, 0);
+    office.add(offLight);
+
+    const teachers = [];
+    const teacherColors = [0xf59e0b, 0x38bdf8, 0x10b981, 0xa855f7];
+    for (let i = 0; i < 4; i++) {
+      const tx = -2.2 + (i % 2) * 4.0;
+      const tz = -1.9 + Math.floor(i / 2) * 3.8;
+
+      // Desk
+      addBox(office, 1.9, 0.1, 0.95, tx, 0.82, tz, 0x926b43, { roughness: 0.55 });
+      addBox(office, 0.08, 0.8, 0.08, tx - 0.82, 0.4, tz, 0x334155);
+      addBox(office, 0.08, 0.8, 0.08, tx + 0.82, 0.4, tz, 0x334155);
+
+      // Glowing Monitor
+      addBox(office, 0.72, 0.44, 0.06, tx, 1.15, tz + 0.25, 0x1e293b);
+      addBox(office, 0.64, 0.36, 0.02, tx, 1.15, tz + 0.21, 0x38bdf8, {
+        emissive: 0x0ea5e9, emissiveIntensity: 0.65
+      });
+
+      // Chair
+      addBox(office, 0.56, 0.1, 0.56, tx, 0.44, tz - 0.82, 0x334155);
+
+      // Seated Animated Teacher
+      const tPerson = createStickman(teacherColors[i], false);
+      tPerson.position.set(tx, 0, tz - 0.82);
+      setSeatedPose(tPerson, -0.92, -0.92);
+      office.add(tPerson);
+      teachers.push(tPerson);
+    }
+
+    // =========================================================================
+    // 7. MOUSE PARALLAX & INTERACTIVE CONTROLS
+    // =========================================================================
+    let mouseNX = 0, mouseNY = 0;
+    window.addEventListener('pointermove', e => {
+      mouseNX = (e.clientX / window.innerWidth - 0.5) * 2;
+      mouseNY = (e.clientY / window.innerHeight - 0.5) * 2;
+    });
+
+    $('btn-ac').onclick = () => {
+      state.acOn = !state.acOn;
+      $('btn-ac').innerHTML = state.acOn
+        ? '<span class="w-2 h-2 rounded-full bg-cyan-200 inline-block"></span> AC: ON'
+        : '<span class="w-2 h-2 rounded-full bg-slate-400 inline-block"></span> AC: OFF';
+      $('btn-ac').classList.toggle('active', state.acOn);
+    };
+
+    $('btn-people').onclick = () => {
+      state.peoplePlaying = !state.peoplePlaying;
+      $('btn-people').textContent = state.peoplePlaying ? 'People: PLAY' : 'People: PAUSE';
+      $('btn-people').classList.toggle('active', state.peoplePlaying);
+    };
+
+    $('btn-cam').onclick = () => {
+      state.orbitMode = !state.orbitMode;
+      controls.enabled = state.orbitMode;
+      $('btn-cam').textContent = state.orbitMode ? 'Camera: Free Orbit' : 'Camera: Parallax';
+      $('btn-cam').classList.toggle('active', state.orbitMode);
+      if (!state.orbitMode) {
+        controls.target.copy(baseTarget);
+      }
+    };
+
+    $('btn-fs').onclick = () => {
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    };
+
+    function fitScene() {
+      const W = window.innerWidth, H = window.innerHeight;
+      camera.aspect = W / H;
+      camera.zoom = 0.78;
+      camera.setViewOffset(W, H, -W * 0.075, -H * 0.06, W, H);
+      renderer.setSize(W, H);
+    }
+    window.addEventListener('resize', fitScene);
+    fitScene();
+
+    // =========================================================================
+    // 8. MAIN 60FPS ANIMATION LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+    let simTime = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+      if (state.peoplePlaying) simTime += dt;
+
+      // Smooth Camera Parallax OR Free Orbit
+      if (!state.orbitMode) {
+        const targetX = baseCamPos.x + mouseNX * 1.4 + Math.sin(t * 0.25) * 0.45;
+        const targetY = baseCamPos.y - mouseNY * 0.9 + Math.cos(t * 0.2) * 0.28;
+        const targetZ = baseCamPos.z + Math.cos(t * 0.22) * 0.45;
+        camera.position.x += (targetX - camera.position.x) * 0.04;
+        camera.position.y += (targetY - camera.position.y) * 0.04;
+        camera.position.z += (targetZ - camera.position.z) * 0.04;
+        camera.lookAt(baseTarget);
+      } else {
+        controls.update();
+      }
+
+      // Warm ceiling light pulsing
+      ceilingGlows.forEach(cg => {
+        const pulse = 0.85 + Math.sin(t * 1.8 + cg.phase) * 0.16;
+        cg.pt.intensity = 0.88 * pulse;
+      });
+
+      // AC Airflow Ribbons, Drifting Cold-Air Particles & Louver Oscillation
+      acUnits.forEach(ac => {
+        ac.airGroup.visible = state.acOn;
+        ac.acLed.material.emissive.setHex(state.acOn ? 0x22c55e : 0x334155);
+        ac.acLed.material.color.setHex(state.acOn ? 0x22c55e : 0x334155);
+        if (state.acOn) {
+          ac.louver.rotation.x = 0.45 + Math.sin(t * 2.2) * 0.25;
+          ac.ribbons.forEach(r => {
+            r.mat.opacity = 0.28 + Math.sin(t * 3.8 + r.offset) * 0.24;
+            r.mesh.rotation.x = Math.sin(t * 2.2 + r.offset) * 0.06;
+          });
+          ac.particles.forEach(p => {
+            const q = (t * 0.65 + p.seed) % 1;
+            p.mesh.position.set(
+              p.lane + Math.sin(t * 3.0 + p.seed * 8) * 0.08,
+              -q * q * 1.35,
+              q * 2.65
+            );
+            p.mat.opacity = Math.sin(q * Math.PI) * 0.78;
+          });
+        } else {
+          ac.louver.rotation.x = 0;
+        }
+      });
+
+      // IoT glowing data pulses traveling along corridor to Teachers' Office
+      iotPulses.forEach(ip => {
+        const u = (t * 0.24 + ip.offset) % 1;
+        const pos = ip.curve.getPointAt(u);
+        ip.orb.position.copy(pos);
+      });
+
+      // Animated Lecturers (explaining, pointing, nodding)
+      lecturers.forEach((lec, i) => {
+        const d = lec.userData;
+        const ph = simTime * 2.6 + i * 1.5;
+        d.rightShoulder.rotation.x = -0.85 + Math.sin(ph) * 0.35;
+        d.rightShoulder.rotation.z = -0.2 + Math.cos(ph * 0.7) * 0.14;
+        d.leftShoulder.rotation.x = -0.45 + Math.cos(ph * 0.8) * 0.18;
+        d.head.rotation.y = Math.sin(ph * 0.6) * 0.28;
+        d.hipRoot.position.y = 0.88 + Math.sin(ph * 1.2) * 0.015;
+      });
+
+      // Animated Seated Students (writing notes, nodding, slight breathing)
+      seatedStudents.forEach((stu, i) => {
+        const d = stu.userData;
+        const ph = simTime * 2.3 + d.phase + i * 0.4;
+        d.head.rotation.y = Math.sin(ph * 0.55) * 0.18;
+        d.head.rotation.x = 0.08 + Math.sin(ph * 0.9) * 0.06;
+        d.rightShoulder.rotation.x = -0.82 + Math.sin(ph * 2.1) * 0.08;
+        d.rightShoulder.rotation.z = -0.22 + Math.cos(ph * 1.9) * 0.07;
+        d.hipRoot.position.y = 0.52 + Math.sin(ph * 0.8) * 0.01;
+      });
+
+      // Animated Teachers in Teachers' Office (typing motions & head turns)
+      teachers.forEach((tp, i) => {
+        const d = tp.userData;
+        const ph = simTime * 5.2 + i * 1.3;
+        d.leftShoulder.rotation.x = -0.92 + Math.sin(ph) * 0.06;
+        d.rightShoulder.rotation.x = -0.92 + Math.cos(ph * 1.1) * 0.06;
+        d.head.rotation.y = Math.sin(simTime * 0.8 + i) * 0.16;
+      });
+
+      // Animated Corridor Walker (back & forth cleanly along X = 6.15)
+      const walkCycle = (simTime * 0.12) % 2;
+      const goingForward = walkCycle < 1;
+      const prog = goingForward ? walkCycle : 2 - walkCycle;
+      walker.position.z = -2.2 + prog * 9.8;
+      walker.rotation.y = goingForward ? 0 : Math.PI;
+      const wd = walker.userData;
+      const wp = simTime * 7.5;
+      const sw = Math.sin(wp) * 0.52;
+      wd.leftLeg.hip.rotation.x = sw;
+      wd.leftLeg.knee.rotation.x = Math.max(0, -Math.sin(wp)) * 0.45;
+      wd.rightLeg.hip.rotation.x = -sw;
+      wd.rightLeg.knee.rotation.x = Math.max(0, Math.sin(wp)) * 0.45;
+      wd.leftShoulder.rotation.x = -sw * 0.8;
+      wd.rightShoulder.rotation.x = sw * 0.8;
+      wd.hipRoot.position.y = 0.88 + Math.abs(Math.cos(wp)) * 0.03;
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = () => animate();
+  </script>
+</body>
+</html>

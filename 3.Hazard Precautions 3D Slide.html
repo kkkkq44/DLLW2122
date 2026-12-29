@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hazard Precautions · 3D Slide</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <!-- Three.js r128 & OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <style>
+    body {
+      margin: 0;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background-color: #020617;
+      color: #f8fafc;
+      user-select: none;
+    }
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+    }
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.22);
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(15, 23, 42, 0.4);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.5);
+      border-radius: 9999px;
+    }
+    input[type="range"] {
+      accent-color: #38bdf8;
+    }
+    .label-3d {
+      position: fixed;
+      pointer-events: none;
+      transform: translate(-50%, -100%);
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-size: 13.5px;
+      font-weight: 700;
+      font-family: 'JetBrains Mono', monospace;
+      background: rgba(2, 6, 23, 0.92);
+      color: #f0f9ff;
+      border: 1.5px solid rgba(56, 189, 248, 0.72);
+      white-space: nowrap;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.65);
+      z-index: 10;
+    }
+    .label-3d.hazard {
+      border-color: rgba(250, 204, 21, 0.85);
+      color: #fef08a;
+    }
+    @keyframes alarmPulse {
+      0%, 100% { box-shadow: inset 0 0 55px 10px rgba(239, 68, 68, 0.22); }
+      50%      { box-shadow: inset 0 0 150px 38px rgba(239, 68, 68, 0.68); }
+    }
+    #alarm-vignette {
+      animation: alarmPulse 0.9s ease-in-out infinite;
+    }
+
+    /* Floating Presentation Callout Card */
+    #spotlight-card {
+      position: fixed;
+      z-index: 25;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s ease;
+    }
+    .blue-highlight {
+      background: rgba(56, 189, 248, 0.28);
+      color: #f0f9ff;
+      padding: 3px 8px;
+      border-radius: 6px;
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      box-decoration-break: clone;
+      -webkit-box-decoration-break: clone;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+      line-height: 1.7;
+    }
+    #callout-svg {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 24;
+    }
+  </style>
+</head>
+<body>
+  <!-- 3D Viewport -->
+  <div id="canvas-container"></div>
+
+  <!-- Projected 3D Labels Layer -->
+  <div id="labels-layer"></div>
+
+  <!-- SVG Pointer Line for Presentation Callout -->
+  <svg id="callout-svg" class="hidden">
+    <line id="callout-line" x1="0" y1="0" x2="0" y2="0" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="6 4" />
+    <circle id="callout-dot" cx="0" cy="0" r="6" fill="#38bdf8" stroke="#f0f9ff" stroke-width="2" />
+  </svg>
+
+  <!-- Floating Blue-Highlighted Presentation Callout Card -->
+  <div id="spotlight-card" class="hidden w-80 sm:w-96 glass-panel rounded-2xl p-5 border-2 border-sky-400/90 shadow-[0_0_38px_rgba(56,189,248,0.45)]">
+    <div class="flex items-center justify-between gap-2 mb-2.5">
+      <span id="sc-step" class="px-2.5 py-1 rounded-full text-xs font-bold font-mono bg-sky-500/25 text-sky-300 border border-sky-400/60">ZONE 1 / 3</span>
+      <span class="text-xs font-mono text-slate-300">Click anywhere &rarr;</span>
+    </div>
+    <h3 id="sc-title" class="text-lg sm:text-xl font-extrabold text-white tracking-tight uppercase mb-3 leading-snug">1 · WIRING &amp; LIQUIDS</h3>
+    <div class="text-[15px] sm:text-base font-medium text-slate-100">
+      <span id="sc-desc" class="blue-highlight"></span>
+    </div>
+  </div>
+
+  <!-- Hover Tooltip -->
+  <div id="hover-tooltip" class="pointer-events-none fixed z-30 hidden max-w-sm px-4 py-3 rounded-xl text-sm bg-slate-900/95 text-slate-100 border border-sky-400/50 shadow-xl">
+    <div id="tt-title" class="font-bold text-sky-300 text-base"></div>
+    <div id="tt-desc" class="text-[13px] text-slate-200 mt-1 leading-snug"></div>
+  </div>
+
+  <!-- Red Screen-Edge Alarm Flash (Zone 3 High-Temp >= 50°C) -->
+  <div id="alarm-vignette" class="hidden pointer-events-none fixed inset-0 z-10"></div>
+
+  <!-- Top-Left Minimalist Title Card -->
+  <div id="left-hud" class="fixed top-3 left-3 z-20 max-w-[92vw] sm:max-w-md">
+    <div class="glass-panel rounded-xl px-4 py-3.5 shadow-xl">
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2">
+            <span id="status-dot" class="inline-block w-3 h-3 rounded-full bg-amber-400 animate-pulse"></span>
+            <h1 class="text-base font-bold tracking-tight text-white">Hazard Precautions · 3D Slide</h1>
+          </div>
+          <p class="text-[13px] text-slate-300 mt-0.5">Speaker 3 · Smart Lecture Room Energy Management System</p>
+        </div>
+        <span id="global-badge" class="px-2.5 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0">
+          OVERVIEW
+        </span>
+      </div>
+      <div class="mt-2.5 pt-2 border-t border-slate-700/60 flex items-center justify-between text-xs font-mono text-slate-300">
+        <span id="active-zone-tag" class="text-sky-300 font-bold">CLICK ANYWHERE TO START</span>
+        <span id="step-indicator" class="text-slate-400">0 / 6</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bottom Centered Minimal Presentation Bar -->
+  <div id="navigation" class="fixed bottom-3 left-1/2 -translate-x-1/2 z-20 w-[96vw] sm:w-auto max-w-[94vw]">
+    <div class="glass-panel rounded-2xl p-2 shadow-2xl flex flex-wrap items-center justify-center gap-2">
+      <button onclick="goToStep(0)" data-zone="overview" class="nav-btn px-3.5 py-2 rounded-xl text-[13px] font-bold bg-sky-500 text-slate-950 transition">
+        Overview
+      </button>
+      <button onclick="goToStep(1)" data-zone="zone1" class="nav-btn px-3.5 py-2 rounded-xl text-[13px] font-semibold text-slate-100 hover:bg-slate-800 transition">
+        1 · Wiring &amp; Liquids
+      </button>
+      <button onclick="goToStep(3)" data-zone="zone2" class="nav-btn px-3.5 py-2 rounded-xl text-[13px] font-semibold text-slate-100 hover:bg-slate-800 transition">
+        2 · Door &amp; Curtains
+      </button>
+      <button onclick="goToStep(5)" data-zone="zone3" class="nav-btn px-3.5 py-2 rounded-xl text-[13px] font-semibold text-slate-100 hover:bg-slate-800 transition">
+        3 · High-Temp &amp; Alarm
+      </button>
+      <div class="h-5 w-px bg-slate-700/80 hidden md:block mx-0.5"></div>
+      <span class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+        Next: Speaker 4 Demo &rarr;
+      </span>
+    </div>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+
+    // =========================================================================
+    // 1. STATE & PRESENTATION STEP SEQUENCE
+    // =========================================================================
+    const state = {
+      step: 0, // 0=Overview, 1=Z1 Lock, 2=Z1 Detail+Spill, 3=Z2 Lock, 4=Z2 Detail+Move, 5=Z3 Lock, 6=Z3 Detail+Alarm
+      activeZone: 'overview',
+      showLabels: true,
+      spillActive: false,
+      animateZone2: false,
+      temperature: 27.5
+    };
+
+    const STEPS = [
+      {
+        zone: 'overview',
+        tag: 'OVERVIEW (ALL 3)',
+        badge: 'OVERVIEW',
+        card: false,
+        spill: false,
+        animateZ2: false,
+        temp: 27.5,
+        camPos: [0, 8.8, 15.8],
+        target: [0, 1.1, 0]
+      },
+      {
+        zone: 'zone1',
+        tag: 'ZONE 1 · LOCKED',
+        badge: 'ZONE 1',
+        card: false,
+        spill: false,
+        animateZ2: false,
+        temp: 27.5,
+        camPos: [-5.8, 4.2, 6.2],
+        target: [-5.8, 0.9, -0.2]
+      },
+      {
+        zone: 'zone1',
+        stepText: 'ZONE 1 / 3',
+        title: '1 · WIRING & LIQUIDS',
+        desc: 'Keep low-voltage wiring separate from mains power and away from liquids to prevent electric shock or short circuits.',
+        tag: 'ZONE 1 · EFFECT ACTIVE',
+        badge: 'SPILL ALERT',
+        card: true,
+        anchor: [-5.8, 2.2, 0.2],
+        spill: true,
+        animateZ2: false,
+        temp: 27.5,
+        camPos: [-5.8, 4.2, 6.2],
+        target: [-5.8, 0.9, -0.2]
+      },
+      {
+        zone: 'zone2',
+        tag: 'ZONE 2 · LOCKED',
+        badge: 'ZONE 2',
+        card: false,
+        spill: false,
+        animateZ2: false,
+        temp: 27.5,
+        camPos: [0.0, 4.1, 6.4],
+        target: [0.0, 1.25, -0.9]
+      },
+      {
+        zone: 'zone2',
+        stepText: 'ZONE 2 / 3',
+        title: '2 · DOOR & CURTAINS',
+        desc: 'Stay clear of the moving door and motorized curtains to prevent pinching.',
+        tag: 'ZONE 2 · EFFECT ACTIVE',
+        badge: 'MOVING',
+        card: true,
+        anchor: [0.0, 2.2, -1.2],
+        spill: false,
+        animateZ2: true,
+        temp: 27.5,
+        camPos: [0.0, 4.1, 6.4],
+        target: [0.0, 1.25, -0.9]
+      },
+      {
+        zone: 'zone3',
+        tag: 'ZONE 3 · LOCKED',
+        badge: 'ZONE 3',
+        card: false,
+        spill: false,
+        animateZ2: false,
+        temp: 27.5,
+        camPos: [5.8, 3.9, 5.8],
+        target: [5.8, 1.5, -1.5]
+      },
+      {
+        zone: 'zone3',
+        stepText: 'ZONE 3 / 3',
+        title: '3 · HIGH-TEMP & ALARM',
+        desc: 'Monitor high-temperature and alarm alerts during operation. Now, Speaker 4 will demonstrate how the room operates in real time.',
+        tag: 'ZONE 3 · ALARM ACTIVE',
+        badge: 'TEMP ALARM',
+        card: true,
+        anchor: [5.8, 2.0, -1.5],
+        spill: false,
+        animateZ2: false,
+        temp: 52.0,
+        camPos: [5.8, 3.9, 5.8],
+        target: [5.8, 1.5, -1.5]
+      }
+    ];
+
+    const isAlarmActive = () => state.temperature >= 50.0;
+
+    // =========================================================================
+    // 2. THREE.JS SCENE, RENDERER, LIGHTING & BASEPLATE
+    // =========================================================================
+    const container = $('canvas-container');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x020617);
+    scene.fog = new THREE.FogExp2(0x020617, 0.016);
+
+    const camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.1, 150);
+    camera.position.set(0, 8.8, 15.8);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 2.8;
+    controls.maxDistance = 32;
+    controls.target.set(0, 1.1, 0);
+
+    // Global lighting
+    scene.add(new THREE.AmbientLight(0xdbeafe, 0.56));
+
+    const sunLight = new THREE.DirectionalLight(0xfffbeb, 0.92);
+    sunLight.position.set(-10, 16, 12);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.width = 2048;
+    sunLight.shadow.mapSize.height = 2048;
+    sunLight.shadow.camera.near = 1;
+    sunLight.shadow.camera.far = 45;
+    sunLight.shadow.camera.left = -12;
+    sunLight.shadow.camera.right = 12;
+    sunLight.shadow.camera.top = 10;
+    sunLight.shadow.camera.bottom = -10;
+    scene.add(sunLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.28);
+    rimLight.position.set(12, 8, -10);
+    scene.add(rimLight);
+
+    // Dark slate workbench baseplate
+    const baseplate = new THREE.Mesh(
+      new THREE.BoxGeometry(19.2, 0.36, 7.6),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 })
+    );
+    baseplate.position.set(0, -0.18, 0);
+    baseplate.receiveShadow = true;
+    scene.add(baseplate);
+
+    const baseTrim = new THREE.Mesh(
+      new THREE.BoxGeometry(19.45, 0.26, 7.85),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 })
+    );
+    baseTrim.position.set(0, -0.26, 0);
+    scene.add(baseTrim);
+
+    const grid = new THREE.GridHelper(19, 38, 0x475569, 0x334155);
+    grid.position.set(0, 0.005, 0);
+    grid.scale.set(1, 1, 7.4 / 19);
+    scene.add(grid);
+
+    [-2.9, 2.9].forEach(dx => {
+      const strip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.08, 0.02, 7.2),
+        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.5 })
+      );
+      strip.position.set(dx, 0.01, 0);
+      scene.add(strip);
+    });
+
+    const interactiveMeshes = [];
+    const labelAnchors = [];
+
+    function registerHover(obj, title, desc) {
+      obj.traverse(child => {
+        if (child.isMesh) {
+          child.userData.info = { title, desc };
+          interactiveMeshes.push(child);
+        }
+      });
+    }
+
+    function addLabel(text, x, y, z, isHazard = false) {
+      const el = document.createElement('div');
+      el.className = 'label-3d' + (isHazard ? ' hazard' : '');
+      el.textContent = text;
+      $('labels-layer').appendChild(el);
+      labelAnchors.push({ el, pos: new THREE.Vector3(x, y, z) });
+      return el;
+    }
+
+    function addBox(parent, w, h, d, x, y, z, color, opts = {}) {
+      const mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: opts.roughness ?? 0.5,
+        metalness: opts.metalness ?? 0.08,
+        emissive: opts.emissive ?? 0x000000,
+        emissiveIntensity: opts.emissiveIntensity ?? 0,
+        transparent: opts.transparent ?? false,
+        opacity: opts.opacity ?? 1
+      });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      m.position.set(x, y, z);
+      m.castShadow = opts.castShadow ?? true;
+      m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    }
+
+    function createWire(parent, points, colorHex, radius = 0.03) {
+      const vecs = points.map(p => new THREE.Vector3(...p));
+      const curve = new THREE.CatmullRomCurve3(vecs, false, 'catmullrom', 0.2);
+      const geo = new THREE.TubeGeometry(curve, 28, radius, 8, false);
+      const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.35, metalness: 0.1 });
+      const wire = new THREE.Mesh(geo, mat);
+      wire.castShadow = true;
+      parent.add(wire);
+      return wire;
+    }
+
+    function createHazardTriangle(parent, x, y, z) {
+      const grp = new THREE.Group();
+      grp.position.set(x, y, z);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, 256, 256);
+
+      ctx.beginPath();
+      ctx.moveTo(128, 22);
+      ctx.lineTo(234, 218);
+      ctx.lineTo(22, 218);
+      ctx.closePath();
+      ctx.fillStyle = '#facc15';
+      ctx.fill();
+      ctx.lineWidth = 18;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#0f172a';
+      ctx.stroke();
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(114, 84, 28, 76);
+      ctx.beginPath();
+      ctx.arc(128, 186, 16, 0, Math.PI * 2);
+      ctx.fill();
+
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide });
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.95), mat);
+      grp.add(plate);
+      parent.add(grp);
+      return grp;
+    }
+
+    function createHazardStripeTexture() {
+      const canvas = document.createElement('canvas');
+      canvas.width = 256;
+      canvas.height = 256;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = '#0f172a';
+      for (let i = -256; i < 512; i += 44) {
+        ctx.beginPath();
+        ctx.moveTo(i, 0);
+        ctx.lineTo(i + 22, 0);
+        ctx.lineTo(i - 234, 256);
+        ctx.lineTo(i - 256, 256);
+        ctx.closePath();
+        ctx.fill();
+      }
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 1.4);
+      return tex;
+    }
+
+    // =========================================================================
+    // 3. ZONE 1 (LEFT, X = -5.8): ELECTRICAL & LIQUID SEPARATION
+    // =========================================================================
+    const zone1 = new THREE.Group();
+    zone1.position.set(-5.8, 0, 0);
+    scene.add(zone1);
+
+    addBox(zone1, 5.2, 0.04, 6.2, 0, 0.02, 0, 0x334155, { roughness: 0.78, castShadow: false });
+    const z1StatusStrip = addBox(zone1, 5.2, 0.05, 0.16, 0, 0.03, 3.02, 0x22c55e, {
+      emissive: 0x22c55e, emissiveIntensity: 0.45, castShadow: false
+    });
+
+    const espMini = new THREE.Group();
+    espMini.position.set(-0.2, 0.04, 0.65);
+    zone1.add(espMini);
+    addBox(espMini, 1.25, 0.08, 1.95, 0, 0.06, 0, 0x111827, { roughness: 0.5 });
+    addBox(espMini, 0.78, 0.1, 0.82, 0, 0.15, -0.22, 0x94a3b8, { metalness: 0.85, roughness: 0.25 });
+    addBox(espMini, 0.36, 0.1, 0.22, 0, 0.12, 0.9, 0xcbd5e1, { metalness: 0.8, roughness: 0.2 });
+    addBox(espMini, 0.08, 0.04, 0.08, -0.24, 0.12, 0.62, 0x22c55e, { emissive: 0x22c55e, emissiveIntensity: 0.9 });
+
+    createWire(zone1, [[-0.78, 0.14, 0.3], [-1.35, 0.14, 0.3], [-1.35, 0.14, -0.9], [-0.45, 0.14, -0.9]], 0xef4444, 0.025);
+    createWire(zone1, [[-0.78, 0.16, 0.55], [-1.5, 0.16, 0.55], [-1.5, 0.16, -0.7], [-0.45, 0.16, -0.7]], 0x22c55e, 0.025);
+    createWire(zone1, [[0.38, 0.14, 0.45], [0.75, 0.14, 0.45], [0.75, 0.14, -0.65], [0.3, 0.14, -0.65]], 0x111827, 0.025);
+    createWire(zone1, [[0.38, 0.16, 0.7], [0.88, 0.16, 0.7], [0.88, 0.16, -0.45], [0.3, 0.16, -0.45]], 0xfacc15, 0.025);
+
+    addBox(zone1, 0.12, 2.25, 4.6, -1.65, 1.16, -0.2, 0xbae6fd, {
+      transparent: true, opacity: 0.34, roughness: 0.1, castShadow: false
+    });
+    addBox(zone1, 0.18, 0.08, 4.68, -1.65, 2.3, -0.2, 0x38bdf8, { emissive: 0x38bdf8, emissiveIntensity: 0.35 });
+    addBox(zone1, 0.22, 0.08, 4.72, -1.65, 0.06, -0.2, 0x0f172a);
+
+    addBox(zone1, 0.32, 2.4, 2.8, -2.35, 1.24, -0.6, 0xe2e8f0, { roughness: 0.85 });
+    addBox(zone1, 0.18, 0.65, 0.65, -2.14, 1.18, -0.6, 0x1e293b);
+    addBox(zone1, 0.06, 0.14, 0.06, -2.04, 1.28, -0.74, 0x020617);
+    addBox(zone1, 0.06, 0.14, 0.06, -2.04, 1.28, -0.46, 0x020617);
+    createWire(zone1, [[-2.08, 1.1, -0.6], [-2.05, 0.35, 0.3], [-2.02, 0.16, 1.4], [-2.12, 0.16, 2.55]], 0xf97316, 0.068);
+    createWire(zone1, [[-2.14, 0.92, -0.6], [-2.14, 0.22, 0.55], [-2.22, 0.12, 2.55]], 0x334155, 0.055);
+
+    const bottle = new THREE.Group();
+    bottle.position.set(1.68, 0.04, 0.1);
+    zone1.add(bottle);
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9, transparent: true, opacity: 0.62, roughness: 0.15, metalness: 0.1
+    });
+    const bottleBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 1.15, 20), waterMat);
+    bottleBody.position.y = 0.58;
+    bottleBody.castShadow = true;
+    bottle.add(bottleBody);
+    const bottleNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.26, 0.28, 16), waterMat);
+    bottleNeck.position.y = 1.28;
+    bottle.add(bottleNeck);
+    const bottleCap = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.12, 16), new THREE.MeshStandardMaterial({ color: 0x1d4ed8 }));
+    bottleCap.position.y = 1.46;
+    bottle.add(bottleCap);
+
+    const safePuddle = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.58, 0.62, 0.02, 24),
+      new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45, roughness: 0.1 })
+    );
+    safePuddle.position.set(1.68, 0.05, 0.1);
+    zone1.add(safePuddle);
+
+    const spillPuddle = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.55, 1.65, 0.03, 28),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.62, roughness: 0.08 })
+    );
+    spillPuddle.position.set(0.68, 0.055, 0.45);
+    spillPuddle.visible = false;
+    zone1.add(spillPuddle);
+
+    const sparkLight = new THREE.PointLight(0xf59e0b, 0, 5.5);
+    sparkLight.position.set(-0.2, 0.65, 0.6);
+    zone1.add(sparkLight);
+
+    const sparkMesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.28, 0),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    sparkMesh.position.set(-0.2, 0.58, 0.6);
+    sparkMesh.visible = false;
+    zone1.add(sparkMesh);
+
+    const tri1 = createHazardTriangle(zone1, 0, 3.05, -0.5);
+    addLabel('1 · Low-Voltage vs Mains & Liquids', -5.8, 3.85, -0.5, true);
+    registerHover(zone1, 'Zone 1 · Electrical & Liquid Safety', 'Keep ESP32 low-voltage jumper wires separated from mains power cables by an insulating barrier and well away from water/liquids to prevent shock or short circuits.');
+
+    // =========================================================================
+    // 4. ZONE 2 (CENTER, X = 0): PINCH HAZARD — MOVING DOOR & CURTAINS
+    // =========================================================================
+    const zone2 = new THREE.Group();
+    zone2.position.set(0, 0, 0);
+    scene.add(zone2);
+
+    addBox(zone2, 5.2, 0.04, 6.2, 0, 0.02, 0, 0x334155, { roughness: 0.78, castShadow: false });
+    addBox(zone2, 4.9, 3.05, 0.24, 0, 1.56, -2.05, 0xe2e8f0, { roughness: 0.85 });
+
+    const glassMat = new THREE.MeshPhysicalMaterial({
+      color: 0xbae6fd, emissive: 0x38bdf8, emissiveIntensity: 0.18, transparent: true, opacity: 0.36, roughness: 0.1
+    });
+    const winGlass = new THREE.Mesh(new THREE.PlaneGeometry(1.75, 1.45), glassMat);
+    winGlass.position.set(-1.35, 1.68, -1.91);
+    zone2.add(winGlass);
+    addBox(zone2, 1.9, 0.1, 0.28, -1.35, 2.42, -2.02, 0x334155);
+    addBox(zone2, 1.9, 0.1, 0.28, -1.35, 0.94, -2.02, 0x334155);
+
+    const rod = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.032, 2.15, 14),
+      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 })
+    );
+    rod.rotation.z = Math.PI / 2;
+    rod.position.set(-1.35, 2.58, -1.8);
+    zone2.add(rod);
+
+    const curtainLeft = addBox(zone2, 0.92, 1.68, 0.06, -1.8, 1.72, -1.78, 0x475569, { roughness: 0.85 });
+    const curtainRight = addBox(zone2, 0.92, 1.68, 0.06, -0.9, 1.72, -1.78, 0x475569, { roughness: 0.85 });
+
+    addBox(zone2, 0.1, 2.25, 0.28, 0.65, 1.16, -2.02, 0x334155);
+    addBox(zone2, 0.1, 2.25, 0.28, 1.85, 1.16, -2.02, 0x334155);
+    addBox(zone2, 1.3, 0.1, 0.28, 1.25, 2.28, -2.02, 0x334155);
+
+    const doorPivot = new THREE.Group();
+    doorPivot.position.set(0.7, 0.04, -1.94);
+    zone2.add(doorPivot);
+    addBox(doorPivot, 1.08, 2.18, 0.08, 0.54, 1.09, 0, 0x7c2d12, { roughness: 0.45 });
+    addBox(doorPivot, 0.16, 0.045, 0.16, 0.92, 1.02, 0.04, 0xe2e8f0, { metalness: 0.85, roughness: 0.2 });
+
+    const stripePlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(4.4, 2.35),
+      new THREE.MeshBasicMaterial({ map: createHazardStripeTexture() })
+    );
+    stripePlane.rotation.x = -Math.PI / 2;
+    stripePlane.position.set(0, 0.05, -0.58);
+    zone2.add(stripePlane);
+
+    const kcCanvas = document.createElement('canvas');
+    kcCanvas.width = 512;
+    kcCanvas.height = 128;
+    const kcCtx = kcCanvas.getContext('2d');
+    kcCtx.fillStyle = '#0f172a';
+    kcCtx.fillRect(0, 0, 512, 128);
+    kcCtx.strokeStyle = '#facc15';
+    kcCtx.lineWidth = 10;
+    kcCtx.strokeRect(8, 8, 496, 112);
+    kcCtx.fillStyle = '#facc15';
+    kcCtx.font = "bold 56px 'JetBrains Mono', monospace";
+    kcCtx.textAlign = 'center';
+    kcCtx.fillText('KEEP CLEAR', 256, 84);
+    const kcSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.1, 0.52),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(kcCanvas) })
+    );
+    kcSign.rotation.x = -Math.PI / 2;
+    kcSign.position.set(0, 0.058, 0.32);
+    zone2.add(kcSign);
+
+    function createStickman(colorHex) {
+      const person = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex, roughness: 0.35, emissive: colorHex, emissiveIntensity: 0.14
+      });
+      const hipRoot = new THREE.Group();
+      hipRoot.position.y = 0.88;
+      person.add(hipRoot);
+
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.05, 0.54, 12), mat);
+      torso.position.y = 0.27;
+      torso.castShadow = true;
+      hipRoot.add(torso);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 16), mat);
+      head.position.y = 0.68;
+      head.castShadow = true;
+      hipRoot.add(head);
+
+      const makeLimb = (x, y, r, len) => {
+        const g = new THREE.Group();
+        g.position.set(x, y, 0);
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.9, len, 10), mat);
+        m.position.y = -len / 2;
+        m.castShadow = true;
+        g.add(m);
+        hipRoot.add(g);
+        return g;
+      };
+      const leftArm = makeLimb(-0.15, 0.48, 0.03, 0.46);
+      const rightArm = makeLimb(0.15, 0.48, 0.03, 0.46);
+      makeLimb(-0.08, 0.02, 0.036, 0.86);
+      makeLimb(0.08, 0.02, 0.036, 0.86);
+      person.userData = { head, leftArm, rightArm };
+      return person;
+    }
+
+    const safePerson = createStickman(0xf97316);
+    safePerson.position.set(0.35, 0.04, 1.85);
+    safePerson.rotation.y = Math.PI;
+    zone2.add(safePerson);
+
+    const tri2 = createHazardTriangle(zone2, 0, 3.65, -1.9);
+    addLabel('2 · Keep Clear: Door & Curtains', 0, 4.35, -1.9, true);
+    registerHover(zone2, 'Zone 2 · Pinch Hazard Clearance', 'Stay outside the striped yellow/black safety zone to avoid getting pinched by the swinging door or motorized curtains.');
+
+    // =========================================================================
+    // 5. ZONE 3 (RIGHT, X = +5.8): HIGH-TEMPERATURE & ALARM ALERTS
+    // =========================================================================
+    const zone3 = new THREE.Group();
+    zone3.position.set(5.8, 0, 0);
+    scene.add(zone3);
+
+    addBox(zone3, 5.2, 0.04, 6.2, 0, 0.02, 0, 0x334155, { roughness: 0.78, castShadow: false });
+    addBox(zone3, 4.9, 3.05, 0.24, 0, 1.56, -2.05, 0xe2e8f0, { roughness: 0.85 });
+
+    addBox(zone3, 2.25, 0.56, 0.42, -0.75, 2.38, -1.72, 0xf8fafc, { roughness: 0.35 });
+    addBox(zone3, 1.9, 0.09, 0.08, -0.75, 2.15, -1.52, 0x334155);
+    addBox(zone3, 0.14, 0.05, 0.04, 0.15, 2.24, -1.5, 0x22c55e, {
+      emissive: 0x22c55e, emissiveIntensity: 0.8
+    });
+
+    const beaconBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.32, 0.14, 20),
+      new THREE.MeshStandardMaterial({ color: 0x334155 })
+    );
+    beaconBase.position.set(1.25, 3.16, -2.02);
+    zone3.add(beaconBase);
+
+    const beaconMat = new THREE.MeshStandardMaterial({
+      color: 0xef4444, emissive: 0xff1111, emissiveIntensity: 0.8, transparent: true, opacity: 0.9
+    });
+    const beaconDome = new THREE.Mesh(new THREE.SphereGeometry(0.26, 20, 16), beaconMat);
+    beaconDome.position.set(1.25, 3.36, -2.02);
+    zone3.add(beaconDome);
+
+    const beaconLight = new THREE.PointLight(0xff2222, 0, 7.5);
+    beaconLight.position.set(1.25, 3.45, -1.5);
+    zone3.add(beaconLight);
+
+    addBox(zone3, 2.25, 1.55, 0.1, -0.55, 1.15, -1.88, 0x991b1b, { roughness: 0.45 });
+    const z3Canvas = document.createElement('canvas');
+    z3Canvas.width = 512;
+    z3Canvas.height = 320;
+    const z3Ctx = z3Canvas.getContext('2d');
+    const z3Tex = new THREE.CanvasTexture(z3Canvas);
+    const z3Screen = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.98, 1.28),
+      new THREE.MeshBasicMaterial({ map: z3Tex })
+    );
+    z3Screen.position.set(-0.55, 1.15, -1.825);
+    zone3.add(z3Screen);
+
+    function drawZone3Screen() {
+      const alarm = isAlarmActive();
+      z3Ctx.fillStyle = alarm ? '#450a0a' : '#0f172a';
+      z3Ctx.fillRect(0, 0, 512, 320);
+
+      z3Ctx.strokeStyle = alarm ? '#ef4444' : '#38bdf8';
+      z3Ctx.lineWidth = 10;
+      z3Ctx.strokeRect(10, 10, 492, 300);
+
+      z3Ctx.textAlign = 'center';
+      z3Ctx.fillStyle = alarm ? '#fca5a5' : '#94a3b8';
+      z3Ctx.font = "bold 28px 'JetBrains Mono', monospace";
+      z3Ctx.fillText('LIVE TEMPERATURE', 256, 68);
+
+      z3Ctx.fillStyle = alarm ? '#ffffff' : '#38bdf8';
+      z3Ctx.font = "bold 92px 'JetBrains Mono', monospace";
+      z3Ctx.fillText(`${state.temperature.toFixed(1)}°C`, 256, 178);
+
+      z3Ctx.fillStyle = alarm ? '#ef4444' : '#22c55e';
+      z3Ctx.fillRect(88, 214, 336, 62);
+      z3Ctx.fillStyle = '#ffffff';
+      z3Ctx.font = "bold 36px 'JetBrains Mono', monospace";
+      z3Ctx.fillText(alarm ? 'TEMP ALARM' : 'NORMAL OK', 256, 257);
+
+      z3Tex.needsUpdate = true;
+    }
+
+    addBox(zone3, 0.52, 0.72, 0.22, 1.25, 1.48, -1.84, 0xf8fafc, { roughness: 0.4 });
+    for (let i = -2; i <= 2; i++) {
+      addBox(zone3, 0.36, 0.05, 0.04, 1.25, 1.48 + i * 0.1, -1.72, 0xcbd5e1);
+    }
+
+    const buzzMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.32, 0.2, 24),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
+    );
+    buzzMesh.rotation.x = Math.PI / 2;
+    buzzMesh.position.set(1.25, 0.78, -1.84);
+    zone3.add(buzzMesh);
+
+    const buzzRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.36, 0.48, 28),
+      new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, opacity: 0.0, side: THREE.DoubleSide })
+    );
+    buzzRing.position.set(1.25, 0.78, -1.72);
+    zone3.add(buzzRing);
+
+    const tri3 = createHazardTriangle(zone3, 0, 3.65, -1.9);
+    addLabel('3 · High-Temp & Alarm Alerts', 5.8, 4.35, -1.9, true);
+    registerHover(zone3, 'Zone 3 · High-Temperature Monitoring', 'DHT22 continuously tracks heat. If room temperature reaches ≥50°C, the TFT shows TEMP ALARM, the red beacon flashes, and the buzzer alerts operators.');
+
+    // =========================================================================
+    // 6. PRESENTATION STEP ENGINE & INTERACTION HANDLERS
+    // =========================================================================
+    let camMoving = false;
+    const targetCamPos = new THREE.Vector3();
+    const targetLookAt = new THREE.Vector3();
+
+    function applyEffectsAndUI() {
+      const cfg = STEPS[state.step];
+      const alarm = isAlarmActive();
+
+      $('active-zone-tag').textContent = cfg.tag;
+      $('step-indicator').textContent = `${state.step} / ${STEPS.length - 1}`;
+
+      const badge = $('global-badge');
+      badge.textContent = cfg.badge;
+      if (alarm || state.spillActive) {
+        badge.className = 'px-2.5 py-1 rounded-full text-xs font-bold tracking-wide bg-rose-500/25 text-rose-300 border border-rose-500/50 shrink-0 animate-pulse';
+      } else if (state.animateZone2) {
+        badge.className = 'px-2.5 py-1 rounded-full text-xs font-bold tracking-wide bg-amber-500/25 text-amber-300 border border-amber-500/50 shrink-0';
+      } else {
+        badge.className = 'px-2.5 py-1 rounded-full text-xs font-bold tracking-wide bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 shrink-0';
+      }
+
+      $('alarm-vignette').classList.toggle('hidden', !alarm);
+
+      spillPuddle.visible = state.spillActive;
+      z1StatusStrip.material.color.setHex(state.spillActive ? 0xf59e0b : 0x22c55e);
+      z1StatusStrip.material.emissive.setHex(state.spillActive ? 0xf59e0b : 0x22c55e);
+
+      // Update floating callout card
+      const card = $('spotlight-card');
+      const svg = $('callout-svg');
+      if (cfg.card) {
+        $('sc-step').textContent = cfg.stepText;
+        $('sc-title').textContent = cfg.title;
+        $('sc-desc').textContent = cfg.desc;
+        card.classList.remove('hidden');
+        svg.classList.remove('hidden');
+      } else {
+        card.classList.add('hidden');
+        svg.classList.add('hidden');
+      }
+
+      // Update bottom nav button highlight
+      document.querySelectorAll('.nav-btn').forEach(btn => {
+        const active = btn.dataset.zone === state.activeZone;
+        btn.className = active
+          ? 'nav-btn px-3.5 py-2 rounded-xl text-[13px] font-bold bg-sky-500 text-slate-950 transition'
+          : 'nav-btn px-3.5 py-2 rounded-xl text-[13px] font-semibold text-slate-100 hover:bg-slate-800 transition';
+      });
+
+      drawZone3Screen();
+    }
+
+    window.goToStep = function(idx) {
+      state.step = idx;
+      const cfg = STEPS[idx];
+      state.activeZone = cfg.zone;
+      state.spillActive = cfg.spill;
+      state.animateZone2 = cfg.animateZ2;
+      state.temperature = cfg.temp;
+
+      targetCamPos.set(...cfg.camPos);
+      targetLookAt.set(...cfg.target);
+      camMoving = true;
+
+      applyEffectsAndUI();
+    };
+
+    function advanceStep() {
+      const next = (state.step + 1) % STEPS.length;
+      goToStep(next);
+    }
+
+    controls.addEventListener('start', () => camMoving = false);
+
+    // Click anywhere on canvas (non-drag) to advance presentation
+    let pointerDownPos = { x: 0, y: 0 };
+    renderer.domElement.addEventListener('pointerdown', e => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+    renderer.domElement.addEventListener('pointerup', e => {
+      const dx = Math.abs(e.clientX - pointerDownPos.x);
+      const dy = Math.abs(e.clientY - pointerDownPos.y);
+      if (dx > 6 || dy > 6) return;
+      advanceStep();
+    });
+
+    // Keyboard shortcuts: Space/Right to advance, 0/1/2/3 to jump
+    window.addEventListener('keydown', e => {
+      if (e.key === '0') goToStep(0);
+      else if (e.key === '1') goToStep(1);
+      else if (e.key === '2') goToStep(3);
+      else if (e.key === '3') goToStep(5);
+      else if (e.key === ' ' || e.key === 'ArrowRight') advanceStep();
+    });
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const tooltip = $('hover-tooltip');
+    renderer.domElement.addEventListener('pointermove', e => {
+      pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactiveMeshes, false);
+      if (hits.length > 0 && hits[0].object.userData.info) {
+        const info = hits[0].object.userData.info;
+        tooltip.classList.remove('hidden');
+        tooltip.style.left = `${e.clientX + 14}px`;
+        tooltip.style.top = `${e.clientY + 14}px`;
+        $('tt-title').textContent = info.title;
+        $('tt-desc').textContent = info.desc;
+        renderer.domElement.style.cursor = 'pointer';
+      } else {
+        tooltip.classList.add('hidden');
+        renderer.domElement.style.cursor = 'grab';
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    // =========================================================================
+    // 7. ANIMATION LOOP
+    // =========================================================================
+    const clock = new THREE.Clock();
+    let z2Phase = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+
+      if (camMoving) {
+        camera.position.lerp(targetCamPos, 0.08);
+        controls.target.lerp(targetLookAt, 0.08);
+        if (camera.position.distanceTo(targetCamPos) < 0.04) camMoving = false;
+      }
+      controls.update();
+
+      [tri1, tri2, tri3].forEach((tri, idx) => {
+        tri.quaternion.copy(camera.quaternion);
+        tri.position.y = (idx === 0 ? 3.05 : 3.65) + Math.sin(t * 2.2 + idx) * 0.06;
+      });
+
+      if (state.spillActive) {
+        const flash = Math.sin(t * 18) > 0;
+        sparkMesh.visible = flash;
+        sparkMesh.rotation.y += dt * 6;
+        sparkLight.intensity = flash ? 3.2 : 0.4;
+      } else {
+        sparkMesh.visible = false;
+        sparkLight.intensity = 0;
+      }
+
+      if (state.animateZone2) z2Phase += dt * 1.15;
+      const doorSwing = (Math.sin(z2Phase) * 0.5 + 0.5) * (Math.PI * 0.46);
+      doorPivot.rotation.y = doorSwing;
+
+      const curtainOpenFactor = Math.sin(z2Phase * 0.8) * 0.5 + 0.5;
+      const curScale = 1.0 - curtainOpenFactor * 0.58;
+      curtainLeft.scale.x = curScale;
+      curtainRight.scale.x = curScale;
+      curtainLeft.position.x = -2.26 + (0.46 * curScale);
+      curtainRight.position.x = -0.44 - (0.46 * curScale);
+
+      safePerson.userData.head.rotation.y = Math.sin(t * 1.4) * 0.18;
+
+      if (isAlarmActive()) {
+        const pulse = Math.sin(t * 9) > 0 ? 1 : 0.15;
+        beaconMat.emissiveIntensity = 0.25 + pulse * 1.9;
+        beaconLight.intensity = pulse * 4.2;
+        buzzRing.material.opacity = (1 - (t * 2.2) % 1) * 0.75;
+        const s = 1 + ((t * 2.2) % 1) * 1.3;
+        buzzRing.scale.set(s, s, 1);
+      } else {
+        beaconMat.emissiveIntensity = 0.08;
+        beaconLight.intensity = 0;
+        buzzRing.material.opacity = 0;
+      }
+
+      if (state.showLabels) {
+        labelAnchors.forEach(({ el, pos }) => {
+          const v = pos.clone().project(camera);
+          if (v.z > 1) {
+            el.style.display = 'none';
+          } else {
+            el.style.display = 'block';
+            el.style.left = `${(v.x * 0.5 + 0.5) * window.innerWidth}px`;
+            el.style.top = `${(-v.y * 0.5 + 0.5) * window.innerHeight}px`;
+          }
+        });
+      }
+
+      // Project floating blue-highlighted presentation callout card + pointer line
+      const activeCfg = STEPS[state.step];
+      if (activeCfg.card && activeCfg.anchor) {
+        const anchorVec = new THREE.Vector3(...activeCfg.anchor);
+        const proj = anchorVec.project(camera);
+        const ax = (proj.x * 0.5 + 0.5) * window.innerWidth;
+        const ay = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+
+        const card = $('spotlight-card');
+        const placeRight = ax < window.innerWidth * 0.55;
+        const cardW = card.offsetWidth || 340;
+        const cardH = card.offsetHeight || 160;
+
+        let cx = placeRight ? ax + 78 : ax - cardW - 78;
+        let cy = ay - cardH * 0.5;
+        cx = Math.max(16, Math.min(window.innerWidth - cardW - 16, cx));
+        cy = Math.max(96, Math.min(window.innerHeight - cardH - 80, cy));
+
+        card.style.left = `${cx}px`;
+        card.style.top = `${cy}px`;
+
+        const lineEndX = placeRight ? cx : cx + cardW;
+        const lineEndY = cy + cardH * 0.5;
+        $('callout-line').setAttribute('x1', ax);
+        $('callout-line').setAttribute('y1', ay);
+        $('callout-line').setAttribute('x2', lineEndX);
+        $('callout-line').setAttribute('y2', lineEndY);
+        $('callout-dot').setAttribute('cx', ax);
+        $('callout-dot').setAttribute('cy', ay);
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    window.onload = () => {
+      goToStep(0);
+      animate();
+    };
+  </script>
+</body>
+</html>
